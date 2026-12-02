@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine, HudState } from './game/GameEngine';
 import { TouchControls } from './TouchControls';
+import { Minimap } from './Minimap';
 
 const INITIAL_HUD: HudState = {
   mode: 'walk',
@@ -50,10 +51,6 @@ export default function App() {
     engineRef.current.sound.setMuted(next);
     setMuted(next);
   };
-
-  // Convert world coords (-120..120) to mini-map percentage (0..100)
-  const mapX = Math.max(4, Math.min(96, ((hud.playerX + 120) / 240) * 100));
-  const mapZ = Math.max(4, Math.min(96, ((hud.playerZ + 120) / 240) * 100));
 
   return (
     <div className="game-screen" style={{ position: 'relative', width: '100vw', overflow: 'hidden' }}>
@@ -108,81 +105,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* Compact Mini-Map */}
-        <div
-          className="hud-glass"
-          style={{
-            width: 126,
-            height: 126,
-            borderRadius: 14,
-            position: 'relative',
-            overflow: 'hidden',
-            background: 'rgba(14, 116, 144, 0.55)',
-          }}
-        >
-          {/* Island Footprint */}
-          <div
-            style={{
-              position: 'absolute',
-              left: '18%',
-              top: '21%',
-              width: '64%',
-              height: '58%',
-              background: '#4ade80',
-              border: '2px solid #fde68a',
-              borderRadius: 6,
-            }}
-          />
-          {/* Main Street */}
-          <div
-            style={{
-              position: 'absolute',
-              left: '46%',
-              top: '25%',
-              width: '8%',
-              height: '50%',
-              background: '#334155',
-            }}
-          />
-          {/* Arcade marker */}
-          <div
-            style={{
-              position: 'absolute',
-              left: '39%',
-              top: '48%',
-              width: 7,
-              height: 7,
-              borderRadius: 2,
-              background: '#ec4899',
-            }}
-          />
-          {/* Airstrip */}
-          <div
-            style={{
-              position: 'absolute',
-              left: '65%',
-              top: '31%',
-              width: '8%',
-              height: '32%',
-              background: '#64748b',
-            }}
-          />
-          {/* Player Dot */}
-          <div
-            style={{
-              position: 'absolute',
-              left: `${mapX}%`,
-              top: `${mapZ}%`,
-              width: 10,
-              height: 10,
-              borderRadius: '50%',
-              background: '#facc15',
-              border: '2px solid #ffffff',
-              transform: 'translate(-50%, -50%)',
-              boxShadow: '0 0 8px #facc15',
-            }}
-          />
-        </div>
+        <Minimap hud={hud} />
       </div>
 
       {/* TOP-RIGHT: Controls Toggle, Camera Reset, Audio & Respawn */}

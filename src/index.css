@@ -56,6 +56,9 @@ body,
 }
 
 .game-screen { height: 100vh; height: 100dvh; touch-action: none; overscroll-behavior: none; }
+.minimap { width: 158px; overflow: hidden; border: 1px solid #b7d2df55; border-radius: 14px; background: #102c4b; box-shadow: 0 4px 18px #0004; }
+.minimap svg { width: 100%; display: block; }
+.minimap-caption { display: block; padding: 6px 8px; text-align: center; font-size: 12px; color: #dce9ed; background: #0b2037; }
 .touch-controls, .touch-help { display: none; }
 @media (any-pointer: coarse) {
   .touch-controls { display: block; position: absolute; inset: 0; pointer-events: none; }
