@@ -227,10 +227,17 @@ export class VoxelBoat extends BaseVehicle {
     const waterY = getWaterHeight(this.group.position.x, this.group.position.z, elapsedTime);
     this.group.position.y = THREE.MathUtils.lerp(this.group.position.y, waterY + 0.12, 1 - Math.exp(-5 * dt));
 
-    const targetRoll = -input.turn * 0.2 * Math.min(1, Math.abs(this.speed) / 12);
-    const targetPitch = -Math.min(0.18, Math.max(-0.08, this.speed * 0.008));
-    this.visualPivot.rotation.z = THREE.MathUtils.lerp(this.visualPivot.rotation.z, targetRoll, 0.1);
-    this.visualPivot.rotation.x = THREE.MathUtils.lerp(this.visualPivot.rotation.x, targetPitch, 0.1);
+    const yaw = this.group.rotation.y;
+    const sample = (side: number, length: number) => getWaterHeight(
+      this.group.position.x + Math.cos(yaw) * side + Math.sin(yaw) * length,
+      this.group.position.z - Math.sin(yaw) * side + Math.cos(yaw) * length, elapsedTime);
+    const targetRoll = Math.atan2(sample(1, 0) - sample(-1, 0), 2)
+      - input.turn * 0.14 * Math.min(1, Math.abs(this.speed) / 12);
+    const targetPitch = -Math.atan2(sample(0, 2) - sample(0, -2), 4)
+      - Math.min(0.12, Math.max(-0.05, this.speed * 0.005));
+    const follow = 1 - Math.exp(-4 * dt);
+    this.visualPivot.rotation.z = THREE.MathUtils.lerp(this.visualPivot.rotation.z, targetRoll, follow);
+    this.visualPivot.rotation.x = THREE.MathUtils.lerp(this.visualPivot.rotation.x, targetPitch, follow);
 
     // Blocky white foam wake trail
     if (Math.abs(this.speed) > 3 && Math.random() < 0.85) {

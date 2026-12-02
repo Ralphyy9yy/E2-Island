@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createOcean, waterHeight } from './Ocean';
+import type { Water } from 'three/addons/objects/Water.js';
 import { VoxelGrid, VoxelParticleSystem } from '../voxel/VoxelBuilder';
 
 export interface StaticBoxCollider {
@@ -26,8 +28,7 @@ export class E2Island {
   );
   readonly skyIslandBoxes: THREE.Box3[] = [];
 
-  private oceanMesh!: THREE.Mesh;
-  private oceanBaseY!: Float32Array;
+  private oceanMesh!: Water;
   private clouds: { mesh: THREE.Group; speed: number }[] = [];
   private windmillBlades: THREE.Group[] = [];
   private airship!: THREE.Group;
@@ -71,23 +72,7 @@ export class E2Island {
   }
 
   private buildOcean(): void {
-    const geom = new THREE.PlaneGeometry(920, 920, 96, 96);
-    geom.rotateX(-Math.PI / 2);
-    const pos = geom.attributes.position;
-    this.oceanBaseY = new Float32Array(pos.count);
-    for (let i = 0; i < pos.count; i++) {
-      this.oceanBaseY[i] = pos.getY(i);
-    }
-
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x2b8ca3,
-      roughness: 0.2,
-      metalness: 0.16,
-      flatShading: true,
-    });
-    this.oceanMesh = new THREE.Mesh(geom, mat);
-    this.oceanMesh.position.y = 0;
-    this.oceanMesh.receiveShadow = true;
+    this.oceanMesh = createOcean();
     this.group.add(this.oceanMesh);
 
     const floorGeom = new THREE.PlaneGeometry(920, 920);
@@ -750,16 +735,7 @@ export class E2Island {
   }
 
   update(dt: number, elapsedTime: number, particles: VoxelParticleSystem): void {
-    const pos = this.oceanMesh.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vz = pos.getZ(i);
-      const wave =
-        Math.sin(vx * 0.08 + elapsedTime * 1.8) * 0.22 +
-        Math.cos(vz * 0.09 + elapsedTime * 1.4) * 0.18;
-      pos.setY(i, this.oceanBaseY[i] + wave);
-    }
-    pos.needsUpdate = true;
+    this.oceanMesh.material.uniforms.time.value = elapsedTime;
 
     for (const c of this.clouds) {
       c.mesh.position.x += c.speed * dt;
@@ -805,10 +781,7 @@ export class E2Island {
   }
 
   getWaterHeightAt(x: number, z: number, elapsedTime: number): number {
-    return (
-      Math.sin(x * 0.08 + elapsedTime * 1.8) * 0.22 +
-      Math.cos(z * 0.09 + elapsedTime * 1.4) * 0.18
-    );
+    return waterHeight(x, z, elapsedTime);
   }
 }
 

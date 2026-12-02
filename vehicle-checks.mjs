@@ -5,10 +5,16 @@ const result = await build({
     contents: `
       import assert from 'node:assert/strict';
       import { E2Island } from './src/world/E2Island.ts';
+      import { waterHeight } from './src/world/Ocean.ts';
       import { supportHeight, hullIsClear, flightBlocked } from './src/game/VehicleSurfaces.ts';
       import { Player } from './src/entities/Player.ts';
       import { VoxelBike, VoxelBoat, VoxelJetplane } from './src/entities/Vehicles.ts';
       const island = new E2Island();
+      for (const [x,z,t] of [[0,0,0], [24,80,10], [-150,90,123], [350,-350,9999]]) {
+        const h = waterHeight(x,z,t);
+        assert.ok(Number.isFinite(h) && Math.abs(h) <= 0.356, 'bounded ocean swells');
+        assert.equal(island.getWaterHeightAt(x,z,t), h, 'boat buoyancy uses rendered wave spectrum');
+      }
       assert.equal(supportHeight(island.colliders, 100, 100), null, 'ocean cannot support tires');
       assert.equal(supportHeight(island.colliders, 0, 74), 2.1, 'bridge supports tires above water');
       assert.equal(supportHeight(island.colliders, 47, 10), 2.15, 'runway elevation');
