@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createOcean, waterHeight } from './Ocean';
+import { createWelcomeSign } from './WelcomeSign';
 import type { Water } from 'three/addons/objects/Water.js';
 import { VoxelGrid, VoxelParticleSystem } from '../voxel/VoxelBuilder';
 
@@ -213,58 +214,8 @@ export class E2Island {
   }
 
   private buildWelcomeArch(): void {
-    // Grand stone & timber "E2 WORLD" archway with voxel Earth globe crest
-    const grid = new VoxelGrid();
-    const stone = '#d6d3cd';
-    const stoneTrim = '#a8a29e';
-    const wood = '#78350f';
-    const glowGold = '#fde047';
-    const globeBlue = '#38bdf8';
-    const globeGreen = '#4ade80';
-
-    // Left & Right Stone Pillars
-    grid.box(-23, 0, -1, -19, 15, 1, stone);
-    grid.box(-24, 0, -2, -18, 2, 2, stoneTrim);
-    grid.box(-24, 14, -2, -18, 16, 2, stoneTrim);
-    grid.set(-21, 17, 0, glowGold, true); // Pillar lantern
-
-    grid.box(19, 0, -1, 23, 15, 1, stone);
-    grid.box(18, 0, -2, 24, 2, 2, stoneTrim);
-    grid.box(18, 14, -2, 24, 16, 2, stoneTrim);
-    grid.set(21, 17, 0, glowGold, true); // Pillar lantern
-
-    // Timber arch beam
-    grid.box(-22, 15, -2, 22, 22, 2, wood);
-    grid.box(-23, 14, -2, 23, 14, 2, stoneTrim);
-    grid.box(-20, 23, -1, 20, 23, 1, stoneTrim);
-
-    // Pixel Earth/Globe Crest at top center
-    grid.box(-3, 24, -1, 3, 28, 1, globeBlue);
-    grid.box(-2, 25, -1, 0, 27, 1, globeGreen);
-    grid.box(1, 24, -1, 2, 26, 1, globeGreen);
-
-    // Glowing golden "E2 WORLD" pixel letters on front (+Z = 2) and back (-Z = -2)
-    const signRows = [
-      'EEE.222...W...W..OOO..RRR..L....DDD.',
-      'E.....2...W...W.O...O.R..R.L....D..D',
-      'EE..222...W.W.W.O...O.RRR..L....D..D',
-      'E...2.....WW.WW.O...O.R.R..L....D..D',
-      'EEE.222...W...W..OOO..R..R.LLL..DDD.',
-    ];
-    const startX = -18;
-    const startY = 20;
-    for (let r = 0; r < signRows.length; r++) {
-      const row = signRows[r];
-      for (let c = 0; c < row.length; c++) {
-        if (row[c] === '.') continue;
-        grid.set(startX + c, startY - r, 2, glowGold, true);
-        grid.set(startX + c, startY - r, -2, glowGold, true);
-      }
-    }
-
-    const archMesh = grid.build({ voxelSize: 0.5 });
-    archMesh.position.set(0, 2.0, 44);
-    this.group.add(archMesh);
+    this.group.add(createWelcomeSign());
+    this.addCollider(-11.75, 9.5, 43, 11.75, 16, 45, 'building');
 
     this.addCollider(-12, 2, 43, -9.2, 10, 45, 'building');
     this.addCollider(9.2, 2, 43, 12, 10, 45, 'building');
