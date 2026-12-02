@@ -7,6 +7,7 @@
     "dev": "vite",
     "test:vehicles": "node vehicle-checks.mjs",
     "build": "tsc && vite build",
+    "build:upload": "npm run build && python package-upload.py",
     "preview": "vite preview"
   },
   "dependencies": {
