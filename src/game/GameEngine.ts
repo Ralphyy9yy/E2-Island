@@ -1,0 +1,721 @@
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { E2Island } from '../world/E2Island';
+import { Player, PlayerPose } from '../entities/Player';
+import { BaseVehicle, VehicleType, VoxelBike, VoxelBoat, VoxelJetplane } from '../entities/Vehicles';
+import { VoxelParticleSystem } from '../voxel/VoxelBuilder';
+import { SoundEngine } from '../audio/SoundEngine';
+
+export type GameMode = 'walk' | VehicleType;
+export type BiomeName = 'Main Street' | 'E2 Island' | 'Ocean' | 'Sky' | 'Retro Arcade' | 'Harbor Docks' | 'Airstrip';
+
+export interface HudState {
+  mode: GameMode;
+  biome: BiomeName;
+  speedKmh: number;
+  altitude: number;
+  nearbyVehicle: { type: VehicleType; label: string } | null;
+  nearArcade: boolean;
+  playerX: number;
+  playerZ: number;
+  headingRad: number;
+  muted: boolean;
+}
+
+export class GameEngine {
+  private container: HTMLElement;
+  private renderer!: THREE.WebGLRenderer;
+  private scene!: THREE.Scene;
+  private camera!: THREE.PerspectiveCamera;
+  private sunLight!: THREE.DirectionalLight;
+
+  private world!: RAPIER.World;
+  private playerBody!: RAPIER.RigidBody;
+  private playerCollider!: RAPIER.Collider;
+  private charController!: RAPIER.KinematicCharacterController;
+
+  private island!: E2Island;
+  private player!: Player;
+  private bike!: VoxelBike;
+  private boat!: VoxelBoat;
+  private jetplane!: VoxelJetplane;
+  private particles!: VoxelParticleSystem;
+  readonly sound = new SoundEngine();
+
+  private mode: GameMode = 'walk';
+  private playerPos = new THREE.Vector3(0, 3.6, 62);
+  private playerYaw = Math.PI; // facing -Z across Stone Bridge toward E2 WORLD Arch & Citadel
+  private verticalVel = 0;
+  private isGrounded = false;
+
+  // Camera orbit state (0 = camera behind player at +Z, looking -Z toward the city)
+  private camYaw = 0;
+  private camPitch = 0.34;
+  private camDistance = 9.5;
+  private camTarget = new THREE.Vector3();
+  private isDragging = false;
+  private lastMouse = { x: 0, y: 0 };
+
+  // Input state
+  private keys = new Set<string>();
+  private clock = new THREE.Clock();
+  private elapsedTime = 0;
+  private animFrameId = 0;
+  private lastHudEmit = 0;
+  private wasNearArcade = false;
+  private disposed = false;
+  private onHudUpdate: (state: HudState) => void;
+
+  constructor(container: HTMLElement, onHudUpdate: (state: HudState) => void) {
+    this.container = container;
+    this.onHudUpdate = onHudUpdate;
+  }
+
+  async init(): Promise<void> {
+    await RAPIER.init();
+    if (this.disposed) return;
+    this.setupRendererAndScene();
+    this.setupPhysics();
+    this.setupEntities();
+    this.setupEvents();
+    this.animate();
+  }
+
+  private setupRendererAndScene(): void {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.FogExp2(0xf4dec2, 0.00145);
+
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.2, 850);
+
+    // Golden-hour sky gradient dome (#6BB4EB zenith -> #FCE2B8 warm horizon)
+    const skyGeom = new THREE.SphereGeometry(480, 24, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color('#87abb8') },
+        midColor: { value: new THREE.Color('#c5d1cc') },
+        bottomColor: { value: new THREE.Color('#FCE2B8') },
+        sunDir: { value: new THREE.Vector3(0.55, 0.28, -0.78).normalize() },
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          gl_Position = projectionMatrix * viewMatrix * worldPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 bottomColor;
+        uniform vec3 sunDir;
+        varying vec3 vWorldPosition;
+        void main() {
+          vec3 dir = normalize(vWorldPosition);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(bottomColor, midColor, smoothstep(0.0, 0.28, h));
+          col = mix(col, topColor, smoothstep(0.28, 0.85, h));
+          float sunAmt = max(dot(dir, sunDir), 0.0);
+          col += vec3(1.0, 0.88, 0.62) * pow(sunAmt, 14.0) * 0.45;
+          col += vec3(1.0, 0.96, 0.85) * smoothstep(0.996, 0.999, sunAmt) * 0.9;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.scene.add(new THREE.Mesh(skyGeom, skyMat));
+
+    // Hemisphere sky lighting + warm golden-hour sunlight (#FFE0A8)
+    const hemi = new THREE.HemisphereLight(0xdceafa, 0x827353, 1.2);
+    this.scene.add(hemi);
+
+    this.sunLight = new THREE.DirectionalLight(0xffdfad, 3.1);
+    this.sunLight.position.set(-85, 95, 65);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(4096, 4096);
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 320;
+    const d = 75;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.025;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+  }
+
+  private setupPhysics(): void {
+    this.world = new RAPIER.World({ x: 0, y: -24, z: 0 });
+    this.island = new E2Island();
+    this.scene.add(this.island.group);
+
+    for (const c of this.island.colliders) {
+      const bodyDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(c.cx, c.cy, c.cz);
+      const body = this.world.createRigidBody(bodyDesc);
+      const colDesc = RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz);
+      this.world.createCollider(colDesc, body);
+    }
+
+    // Player kinematic character controller
+    const pBodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
+      this.playerPos.x,
+      this.playerPos.y,
+      this.playerPos.z
+    );
+    this.playerBody = this.world.createRigidBody(pBodyDesc);
+    this.playerCollider = this.world.createCollider(
+      RAPIER.ColliderDesc.capsule(0.5, 0.35),
+      this.playerBody
+    );
+    this.charController = this.world.createCharacterController(0.06);
+    this.charController.enableAutostep(0.55, 0.25, true);
+    this.charController.enableSnapToGround(0.35);
+  }
+
+  private setupEntities(): void {
+    this.particles = new VoxelParticleSystem(480);
+    this.scene.add(this.particles.mesh);
+
+    this.player = new Player();
+    this.player.group.position.copy(this.playerPos);
+    this.scene.add(this.player.group);
+
+    // Spawn Bike on Main Street near Courier HQ
+    this.bike = new VoxelBike();
+    this.bike.group.position.set(5.5, 2.15, 26);
+    this.bike.group.rotation.y = Math.PI;
+    this.scene.add(this.bike.group);
+
+    // Spawn Boat at Coastal Harbor Dock
+    this.boat = new VoxelBoat();
+    this.boat.group.position.set(24, 0.2, 80);
+    this.boat.group.rotation.y = Math.PI;
+    this.scene.add(this.boat.group);
+
+    // Spawn Jetplane on Coastal Airstrip
+    this.jetplane = new VoxelJetplane();
+    this.jetplane.group.position.set(47, 2.25, 16);
+    this.jetplane.yaw = Math.PI;
+    this.jetplane.group.rotation.y = Math.PI;
+    this.scene.add(this.jetplane.group);
+  }
+
+  private setupEvents(): void {
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+
+    const dom = this.renderer.domElement;
+    dom.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mouseup', this.onMouseUp);
+    dom.addEventListener('wheel', this.onWheel, { passive: true });
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private onResize = (): void => {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    this.sound.init();
+    const code = e.code;
+    this.keys.add(code);
+
+    if (code === 'Digit1') this.switchMode('walk');
+    else if (code === 'Digit2') this.switchMode('bike');
+    else if (code === 'Digit3') this.switchMode('boat');
+    else if (code === 'Digit4') this.switchMode('jetplane');
+    else if (code === 'KeyE') this.toggleMountNearest();
+    else if (code === 'KeyR') this.respawnMainStreet();
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private onMouseDown = (e: MouseEvent): void => {
+    this.sound.init();
+    this.isDragging = true;
+    this.lastMouse = { x: e.clientX, y: e.clientY };
+  };
+
+  private onMouseMove = (e: MouseEvent): void => {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastMouse.x;
+    const dy = e.clientY - this.lastMouse.y;
+    this.lastMouse = { x: e.clientX, y: e.clientY };
+
+    this.camYaw -= dx * 0.0055;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045, 0.05, 1.25);
+  };
+
+  private onMouseUp = (): void => {
+    this.isDragging = false;
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    this.camDistance = THREE.MathUtils.clamp(this.camDistance + e.deltaY * 0.008, 4.5, 24);
+  };
+
+  resetCameraZoom(): void {
+    this.camDistance = 9.5;
+    this.camPitch = 0.34;
+  }
+
+  respawnMainStreet(): void {
+    this.switchMode('walk');
+    this.playerPos.set(0, 3.6, 62);
+    this.playerYaw = Math.PI;
+    this.camYaw = 0;
+    this.verticalVel = 0;
+    this.playerBody.setNextKinematicTranslation({ x: 0, y: 3.6, z: 62 });
+  }
+
+  private getVehicles(): BaseVehicle[] {
+    return [this.bike, this.boat, this.jetplane];
+  }
+
+  private getVehicleByType(type: VehicleType): BaseVehicle {
+    if (type === 'bike') return this.bike;
+    if (type === 'boat') return this.boat;
+    return this.jetplane;
+  }
+
+  private findNearbyVehicle(): BaseVehicle | null {
+    if (this.mode !== 'walk') return null;
+    let best: BaseVehicle | null = null;
+    let bestDist = 4.8;
+    for (const v of this.getVehicles()) {
+      const d = v.group.position.distanceTo(this.playerPos);
+      if (d < bestDist) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  private toggleMountNearest(): void {
+    if (this.mode !== 'walk') {
+      this.switchMode('walk');
+      return;
+    }
+    const near = this.findNearbyVehicle();
+    if (near) {
+      this.switchMode(near.type);
+    }
+  }
+
+  switchMode(target: GameMode): void {
+    if (target === this.mode) return;
+    this.sound.init();
+
+    // Detach player from previous vehicle if mounted
+    if (this.mode !== 'walk') {
+      const prevVehicle = this.getVehicleByType(this.mode);
+      const exitPos = prevVehicle.group.position.clone().add(new THREE.Vector3(1.8, 0.8, 0));
+      this.scene.add(this.player.group);
+      this.playerPos.copy(exitPos);
+      this.player.group.position.copy(this.playerPos);
+      this.player.group.rotation.set(0, this.playerYaw, 0);
+      this.playerBody.setNextKinematicTranslation({
+        x: this.playerPos.x,
+        y: this.playerPos.y,
+        z: this.playerPos.z,
+      });
+      this.verticalVel = 0;
+    }
+
+    this.mode = target;
+    this.sound.playMount();
+
+    if (target !== 'walk') {
+      const v = this.getVehicleByType(target);
+      // Quick-spawn positioning if vehicle is far away (> 14m)
+      const dist = v.group.position.distanceTo(this.playerPos);
+      if (dist > 14) {
+        if (target === 'bike') {
+          v.group.position.set(this.playerPos.x, Math.max(2.2, this.playerPos.y), this.playerPos.z);
+          v.group.rotation.set(0, this.playerYaw, 0);
+        } else if (target === 'boat') {
+          // If player is on land, spawn boat in ocean south of harbor or current pos if over water
+          const overLand = Math.abs(this.playerPos.x) < 76 && Math.abs(this.playerPos.z) < 70;
+          if (overLand) {
+            v.group.position.set(24, 0.2, 80);
+            v.group.rotation.set(0, Math.PI, 0);
+          } else {
+            v.group.position.set(this.playerPos.x, 0.2, this.playerPos.z);
+            v.group.rotation.set(0, this.playerYaw, 0);
+          }
+        } else if (target === 'jetplane') {
+          v.group.position.set(
+            this.playerPos.x,
+            Math.max(4.5, this.playerPos.y + 1.5),
+            this.playerPos.z
+          );
+          this.jetplane.yaw = this.playerYaw;
+          this.jetplane.pitch = 0;
+          this.jetplane.roll = 0;
+          v.speed = 24;
+        }
+      }
+
+      // Mount player inside vehicle seatAnchor
+      v.seatAnchor.add(this.player.group);
+      this.player.group.position.set(0, 0, 0);
+      this.player.group.rotation.set(0, 0, 0);
+      this.camYaw = v.group.rotation.y + Math.PI;
+    }
+  }
+
+  private getInputAxes() {
+    const forward =
+      (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const turn =
+      (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) -
+      (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0);
+    const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const space = this.keys.has('Space');
+    return { forward, turn, shift, space };
+  }
+
+  private updateWalk(dt: number): number {
+    const { forward, turn, shift, space } = this.getInputAxes();
+    const moveSpeed = shift ? 13.5 : 8.2;
+
+    // Camera-relative movement direction
+    const camForward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    const camRight = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+    const moveDir = new THREE.Vector3()
+      .addScaledVector(camForward, forward)
+      .addScaledVector(camRight, -turn);
+
+    const isMoving = moveDir.lengthSq() > 0.01;
+    if (isMoving) {
+      moveDir.normalize();
+      const targetYaw = Math.atan2(moveDir.x, moveDir.z);
+      // Shortest angle lerp
+      let diff = targetYaw - this.playerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.playerYaw += diff * Math.min(1, 12 * dt);
+    }
+
+    if (this.isGrounded && space) {
+      this.verticalVel = 10.5;
+      this.isGrounded = false;
+      this.sound.playJump();
+    } else if (!this.isGrounded) {
+      this.verticalVel -= 26 * dt;
+    } else {
+      this.verticalVel = -2.0;
+    }
+
+    const desired = {
+      x: moveDir.x * moveSpeed * dt,
+      y: this.verticalVel * dt,
+      z: moveDir.z * moveSpeed * dt,
+    };
+
+    this.charController.computeColliderMovement(this.playerCollider, desired);
+    const corrected = this.charController.computedMovement();
+    this.isGrounded = this.charController.computedGrounded();
+
+    const cur = this.playerBody.translation();
+    const nextX = cur.x + corrected.x;
+    let nextY = cur.y + corrected.y;
+    const nextZ = cur.z + corrected.z;
+
+    // Keep player above shallow ocean floor if wading
+    if (nextY < 0.25) {
+      nextY = 0.25;
+      this.verticalVel = 0;
+      this.isGrounded = true;
+    }
+
+    this.playerBody.setNextKinematicTranslation({ x: nextX, y: nextY, z: nextZ });
+    this.playerPos.set(nextX, nextY, nextZ);
+
+    this.player.group.position.set(nextX, nextY - 0.85, nextZ);
+    this.player.group.rotation.y = this.playerYaw;
+
+    const pose: PlayerPose = !this.isGrounded ? 'jump' : isMoving ? 'run' : 'idle';
+    this.player.updateAnimation(dt, pose, isMoving ? (shift ? 1.0 : 0.6) : 0);
+
+    return isMoving ? moveSpeed : 0;
+  }
+
+  private updateBike(dt: number): number {
+    const { forward, turn, shift, space } = this.getInputAxes();
+    this.bike.update(
+      dt,
+      this.elapsedTime,
+      { forward, turn, boost: space, brake: shift },
+      this.particles
+    );
+
+    const dir = new THREE.Vector3(0, 0, 1).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      this.bike.group.rotation.y
+    );
+
+    // Move via character controller for smooth building/curb collisions
+    this.playerBody.setNextKinematicTranslation({
+      x: this.bike.group.position.x,
+      y: this.bike.group.position.y + 0.85,
+      z: this.bike.group.position.z,
+    });
+    const desired = {
+      x: dir.x * this.bike.speed * dt,
+      y: -12 * dt,
+      z: dir.z * this.bike.speed * dt,
+    };
+    this.charController.computeColliderMovement(this.playerCollider, desired);
+    const corrected = this.charController.computedMovement();
+
+    this.bike.group.position.x += corrected.x;
+    this.bike.group.position.y = Math.max(0.3, this.bike.group.position.y + corrected.y);
+    this.bike.group.position.z += corrected.z;
+
+    // Damp speed if blocked by a building/wall
+    const desiredHoriz = Math.hypot(desired.x, desired.z);
+    const actualHoriz = Math.hypot(corrected.x, corrected.z);
+    if (desiredHoriz > 0.05 && actualHoriz < desiredHoriz * 0.35) {
+      this.bike.speed *= 0.4;
+    }
+
+    this.playerPos.copy(this.bike.group.position);
+    this.player.updateAnimation(dt, 'bike');
+    return Math.abs(this.bike.speed);
+  }
+
+  private updateBoat(dt: number): number {
+    const { forward, turn, shift, space } = this.getInputAxes();
+    this.boat.update(
+      dt,
+      this.elapsedTime,
+      { forward, turn, boost: space, brake: shift },
+      this.particles,
+      (x, z, t) => this.island.getWaterHeightAt(x, z, t)
+    );
+
+    const dir = new THREE.Vector3(0, 0, 1).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      this.boat.group.rotation.y
+    );
+    const nextX = this.boat.group.position.x + dir.x * this.boat.speed * dt;
+    const nextZ = this.boat.group.position.z + dir.z * this.boat.speed * dt;
+
+    // Keep boat out of main island landmass
+    const insideIsland = Math.abs(nextX) < 77 && Math.abs(nextZ) < 71;
+    if (!insideIsland) {
+      this.boat.group.position.x = nextX;
+      this.boat.group.position.z = nextZ;
+    } else {
+      this.boat.speed *= -0.35;
+    }
+
+    this.playerPos.copy(this.boat.group.position);
+    this.player.updateAnimation(dt, 'boat');
+    return Math.abs(this.boat.speed);
+  }
+
+  private updateJetplane(dt: number): number {
+    const { forward, turn, shift, space } = this.getInputAxes();
+    this.jetplane.update(
+      dt,
+      this.elapsedTime,
+      { forward, turn, boost: space, brake: shift },
+      this.particles
+    );
+
+    this.jetplane.group.position.addScaledVector(this.jetplane.velocity, dt);
+
+    // Prevent diving under ocean, island ground, or Floating Sky Islands
+    const overIsland =
+      Math.abs(this.jetplane.group.position.x) < 72 &&
+      Math.abs(this.jetplane.group.position.z) < 66;
+    let minAlt = overIsland ? 3.2 : 1.5;
+
+    for (const box of this.island.skyIslandBoxes) {
+      if (
+        this.jetplane.group.position.x >= box.min.x &&
+        this.jetplane.group.position.x <= box.max.x &&
+        this.jetplane.group.position.z >= box.min.z &&
+        this.jetplane.group.position.z <= box.max.z
+      ) {
+        // Sky island top surface is at box.min.y + 3.0
+        const islandTop = box.min.y + 3.2;
+        if (this.jetplane.group.position.y >= islandTop - 1.5) {
+          minAlt = Math.max(minAlt, islandTop);
+        }
+      }
+    }
+
+    if (this.jetplane.group.position.y < minAlt) {
+      this.jetplane.group.position.y = minAlt;
+      this.jetplane.pitch = Math.min(0, this.jetplane.pitch);
+    }
+
+    // Clamp world bounds
+    this.jetplane.group.position.x = THREE.MathUtils.clamp(this.jetplane.group.position.x, -360, 360);
+    this.jetplane.group.position.z = THREE.MathUtils.clamp(this.jetplane.group.position.z, -360, 360);
+    this.jetplane.group.position.y = THREE.MathUtils.clamp(this.jetplane.group.position.y, 1.5, 160);
+
+    this.playerPos.copy(this.jetplane.group.position);
+    this.player.updateAnimation(dt, 'jetplane');
+    return Math.abs(this.jetplane.speed);
+  }
+
+  private updateCamera(speed: number): void {
+    const targetOffsetY = this.mode === 'walk' ? 1.15 : 1.4;
+    const desiredTarget = new THREE.Vector3(
+      this.playerPos.x,
+      this.playerPos.y + targetOffsetY,
+      this.playerPos.z
+    );
+    this.camTarget.lerp(desiredTarget, 0.18);
+
+    // Dynamic pullback based on vehicle speed
+    const speedPullback = this.mode === 'jetplane' ? 4.5 + speed * 0.12 : speed * 0.14;
+    const dist = this.camDistance + speedPullback;
+
+    // Gentle auto-follow behind vehicle when not dragging
+    if (!this.isDragging && this.mode !== 'walk') {
+      const vehicleYaw =
+        this.mode === 'jetplane'
+          ? this.jetplane.yaw
+          : this.getVehicleByType(this.mode).group.rotation.y;
+      const behindYaw = vehicleYaw + Math.PI;
+      let diff = behindYaw - this.camYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.camYaw += diff * 0.045;
+    }
+
+    const offsetX = Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist;
+    const offsetY = Math.sin(this.camPitch) * dist;
+    const offsetZ = Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist;
+
+    this.camera.position.set(
+      this.camTarget.x + offsetX,
+      Math.max(1.2, this.camTarget.y + offsetY),
+      this.camTarget.z + offsetZ
+    );
+    this.camera.lookAt(this.camTarget);
+  }
+
+  private detectBiome(): BiomeName {
+    if (this.playerPos.y > 22) return 'Sky';
+    if (this.island.arcadeZone.containsPoint(this.playerPos)) return 'Retro Arcade';
+    if (this.playerPos.x >= 35 && this.playerPos.x <= 60 && this.playerPos.z >= -45 && this.playerPos.z <= 36) {
+      return 'Airstrip';
+    }
+    if (this.playerPos.z >= 58 && this.playerPos.z <= 86 && Math.abs(this.playerPos.x) <= 22) {
+      return 'Harbor Docks';
+    }
+    if (Math.abs(this.playerPos.x) <= 15 && Math.abs(this.playerPos.z) <= 60) {
+      return 'Main Street';
+    }
+    if (Math.abs(this.playerPos.x) > 76 || Math.abs(this.playerPos.z) > 70) {
+      return 'Ocean';
+    }
+    return 'E2 Island';
+  }
+
+  private animate = (): void => {
+    this.animFrameId = requestAnimationFrame(this.animate);
+    const dt = Math.min(0.05, this.clock.getDelta());
+    this.elapsedTime += dt;
+
+    this.world.step();
+
+    let speed = 0;
+    if (this.mode === 'walk') speed = this.updateWalk(dt);
+    else if (this.mode === 'bike') speed = this.updateBike(dt);
+    else if (this.mode === 'boat') speed = this.updateBoat(dt);
+    else if (this.mode === 'jetplane') speed = this.updateJetplane(dt);
+
+    this.island.update(dt, this.elapsedTime, this.particles);
+    this.particles.update(dt);
+    this.updateCamera(speed);
+
+    // Keep shadow frustum centered near player
+    this.sunLight.position.set(this.playerPos.x - 85, 95, this.playerPos.z + 65);
+    this.sunLight.target.position.set(this.playerPos.x, 2, this.playerPos.z);
+
+    // Sound engine continuous update
+    const maxRef = this.mode === 'jetplane' ? 48 : this.mode === 'bike' ? 32 : 24;
+    this.sound.updateContinuous(this.mode, speed / maxRef, this.keys.has('Space'));
+
+    // Arcade proximity chime
+    const nearArcade = this.island.arcadeZone.containsPoint(this.playerPos);
+    if (nearArcade && !this.wasNearArcade) {
+      this.sound.playArcadeChime();
+    }
+    this.wasNearArcade = nearArcade;
+
+    this.renderer.render(this.scene, this.camera);
+
+    // Emit HUD state at ~15Hz
+    if (this.elapsedTime - this.lastHudEmit > 0.065) {
+      this.lastHudEmit = this.elapsedTime;
+      const nearby = this.findNearbyVehicle();
+      const heading =
+        this.mode === 'walk'
+          ? this.playerYaw
+          : this.mode === 'jetplane'
+            ? this.jetplane.yaw
+            : this.getVehicleByType(this.mode).group.rotation.y;
+
+      this.onHudUpdate({
+        mode: this.mode,
+        biome: this.detectBiome(),
+        speedKmh: Math.round(speed * 3.6),
+        altitude: Math.max(0, Math.round(this.playerPos.y)),
+        nearbyVehicle: nearby ? { type: nearby.type, label: nearby.label } : null,
+        nearArcade,
+        playerX: this.playerPos.x,
+        playerZ: this.playerPos.z,
+        headingRad: heading,
+        muted: this.sound.isMuted(),
+      });
+    }
+  };
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.animFrameId);
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mouseup', this.onMouseUp);
+    if (this.renderer && this.renderer.domElement.parentNode) {
+      this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+      this.renderer.dispose();
+    }
+  }
+}
