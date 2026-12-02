@@ -5,6 +5,7 @@ import { Minimap } from './Minimap';
 
 const INITIAL_HUD: HudState = {
   mode: 'walk',
+  flight: 'off',
   biome: 'Main Street',
   speedKmh: 0,
   altitude: 3,
@@ -122,6 +123,9 @@ export default function App() {
         }}
       >
         <div className="tools-row" style={{ display: 'flex', gap: 8 }}>
+          {hud.mode === 'walk' && <button className="hud-btn desktop-flight" onClick={() => engineRef.current?.toggleFlight()} title="Toggle personal flight (F)">
+            <span className="kbd">F</span> {hud.flight === 'off' ? 'Fly' : hud.flight === 'landing' ? 'Hover' : 'Land'}
+          </button>}
           <button className="hud-btn" onClick={toggleMute} title="Toggle Sound">
             {muted ? '🔇 Muted' : '🔊 Sound'}
           </button>
@@ -162,8 +166,9 @@ export default function App() {
             <div style={{ fontWeight: 800, marginBottom: 4, color: '#99f6e4' }}>
               CONTROLS
             </div>
-            <div className="touch-help">Use the left stick to move or steer. Hold Jump / Boost or Sprint / Brake on the right. Tap Ride near a vehicle. Swipe the scene to look; pinch to zoom.</div>
+            <div className="touch-help">Use the left stick to move or steer. Tap Fly to take off, then hold Up or Down to change height. Tap Land to descend onto solid ground. Tap Ride near a vehicle. Swipe to look; pinch to zoom.</div>
             <div className="keyboard-help">
+            <div><span className="kbd">F</span> Fly / Land · Space up · Shift down</div>
             <div>
               <span className="kbd">W A S D</span> Move / Steer / Pitch
             </div>
@@ -215,6 +220,12 @@ export default function App() {
       )}
 
       {/* BOTTOM-CENTER: Contextual vehicle interaction */}
+      {hud.flight !== 'off' && <div className="flight-status" role="status">
+        {hud.flight === 'landing' ? 'Landing — move over solid ground' : <>
+          <span className="keyboard-help">Flying — Space to rise · Shift to descend</span>
+          <span className="touch-help">Flying — hold Up or Down</span>
+        </>}
+      </div>}
       <div
         className="vehicle-prompt"
         style={{

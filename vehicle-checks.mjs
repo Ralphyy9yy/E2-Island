@@ -41,6 +41,33 @@ const result = await build({
         assert.equal(engine.bike.speed, 0, 'bike stops at water boundary');
         engine.keys.clear();
       }
+      engine.sound.init=()=>{};
+      const placeFlyer=(x,y,z)=>{
+        engine.keys.clear();engine.setTouchMove(0,0);engine.takeoffHeight=0;
+        engine.playerPos.set(x,y,z);
+        engine.playerBody.setTranslation({x,y,z},true);
+        engine.playerBody.setNextKinematicTranslation({x,y,z});
+        engine.world.step();
+      };
+      const flyFrames=(count)=>{for(let i=0;i<count;i++){engine.world.step();engine.updateWalk(1/60);}};
+      placeFlyer(0,3.1,62);engine.flight='off';engine.toggleFlight();
+      flyFrames(60);
+      assert.ok(engine.playerPos.y>5, 'personal flight takes off');
+      const hoverY=engine.playerPos.y;flyFrames(30);
+      assert.ok(Math.abs(engine.playerPos.y-hoverY)<0.01, 'no input holds altitude');
+      placeFlyer(0,7,-20);engine.flight='flying';engine.camYaw=0;engine.keys.add('KeyD');flyFrames(100);
+      assert.ok(engine.playerPos.x<16,'personal flight collides with buildings');
+      placeFlyer(-48,45,-42);engine.flight='flying';engine.toggleFlight();flyFrames(90);
+      assert.equal(engine.flight,'off','landing restores walking on floating islands');
+      assert.ok(engine.playerPos.y>39 && engine.playerPos.y<41,'landing stays on island surface');
+      placeFlyer(200,5,200);engine.flight='landing';flyFrames(90);
+      assert.ok(engine.playerPos.y>=0.69,'landing over ocean never sinks');
+      assert.equal(engine.flight,'landing','ocean does not count as solid landing ground');
+      placeFlyer(200,149.9,200);engine.flight='flying';engine.keys.add('Space');flyFrames(30);
+      assert.ok(engine.playerPos.y<=150.001,'personal flight respects altitude boundary');
+      engine.mode='bike';engine.flight='off';engine.toggleFlight();
+      assert.equal(engine.flight,'off','personal flight cannot activate while driving');
+      engine.mode='walk';engine.flight='off';engine.keys.clear();
       engine.world.free();
       engine.setTouchMove(0.5, -0.25);
       assert.equal(engine.getInputAxes().forward, 0.5, 'analog mobile throttle');
@@ -101,7 +128,7 @@ const result = await build({
         assert.ok(roundedNormals>0, 'surface shading blends across voxel corners');
       });
       assert.ok(characterMeshes<=12, 'character details remain merged for mobile rendering');
-      for (const pose of ['idle', 'run', 'jump', 'bike', 'boat', 'jetplane']) player.updateAnimation(1/60, pose, 1);
+      for (const pose of ['idle', 'run', 'jump', 'fly', 'bike', 'boat', 'jetplane']) player.updateAnimation(1/60, pose, 1);
       for (const model of [player, new VoxelBike(), new VoxelBoat(), new VoxelJetplane()]) {
         model.group.updateMatrixWorld(true);
         let vertices = 0;
