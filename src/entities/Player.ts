@@ -39,32 +39,33 @@ export class Player {
     this.bodyPivot.position.y = 0;
     this.bodyPivot.rotation.set(0, 0, 0);
     this.head.rotation.set(0, 0, 0);
+    const blend = 1 - Math.exp(-12 * dt);
     const mounted = pose === 'bike' || pose === 'boat' || pose === 'jetplane';
-    this.elbows.forEach(elbow => elbow.rotation.x = mounted ? -0.7 : pose === 'run' ? -0.9 : -0.12);
-    this.knees.forEach((knee, i) => knee.rotation.x = mounted ? 1.25 : pose === 'jump' ? 1.4 : pose === 'run' ? Math.max(0, Math.sin(this.animTime + i * Math.PI)) * 1.35 : 0.06);
+    this.elbows.forEach(elbow => elbow.rotation.x = THREE.MathUtils.lerp(elbow.rotation.x, mounted ? -0.7 : pose === 'run' ? -0.9 : -0.12, blend));
+    this.knees.forEach((knee, i) => knee.rotation.x = THREE.MathUtils.lerp(knee.rotation.x, mounted ? 1.25 : pose === 'jump' ? 1.4 : pose === 'run' ? Math.max(0, Math.sin(this.animTime + i * Math.PI)) * 1.35 : 0.06, blend));
     this.leftArm.rotation.z = mounted ? -0.12 : -0.07;
     this.rightArm.rotation.z = mounted ? 0.12 : 0.07;
 
     if (pose === 'idle') {
-      const bob = Math.sin(this.animTime) * 0.025;
+      const bob = Math.sin(this.animTime) * 0.008;
       this.bodyPivot.position.y = bob;
-      this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, Math.sin(this.animTime) * 0.05, 0.18);
-      this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, -Math.sin(this.animTime) * 0.05, 0.18);
-      this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0, 0.2);
-      this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, 0, 0.2);
+      this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, Math.sin(this.animTime) * 0.05, blend);
+      this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, -Math.sin(this.animTime) * 0.05, blend);
+      this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0, blend);
+      this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, 0, blend);
     } else if (pose === 'run') {
-      const swing = Math.sin(this.animTime) * 0.85;
-      this.bodyPivot.position.y = Math.abs(Math.cos(this.animTime)) * 0.07;
+      const swing = Math.sin(this.animTime) * 0.68;
+      this.bodyPivot.position.y = Math.abs(Math.cos(this.animTime)) * 0.035;
       this.bodyPivot.rotation.x = 0.12;
       this.leftArm.rotation.x = -swing;
       this.rightArm.rotation.x = swing;
       this.leftLeg.rotation.x = swing;
       this.rightLeg.rotation.x = -swing;
     } else if (pose === 'jump') {
-      this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, -2.3, 0.2);
-      this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, -2.3, 0.2);
-      this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0.55, 0.2);
-      this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, -0.35, 0.2);
+      this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, -2.3, blend);
+      this.rightArm.rotation.x = THREE.MathUtils.lerp(this.rightArm.rotation.x, -2.3, blend);
+      this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0.55, blend);
+      this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, -0.35, blend);
     } else if (pose === 'bike') {
       this.bodyPivot.position.y = -0.15;
       this.bodyPivot.rotation.x = 0.36;
