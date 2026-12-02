@@ -60,10 +60,7 @@ body,
 .minimap svg { width: 100%; display: block; }
 .minimap-caption { display: block; padding: 6px 8px; text-align: center; font-size: 12px; color: #dce9ed; background: #0b2037; }
 .touch-controls, .touch-help { display: none; }
-.flight-status { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); padding: 9px 15px; border-radius: 12px; background: #102c4bd9; color: #eff9ff; font-size: 14px; pointer-events: none; text-align: center; }
 @media (any-pointer: coarse) {
-  .desktop-flight { display: none; }
-  .flight-status { bottom: auto; top: 120px; max-width: 90%; width: max-content; font-size: 12px; }
   .touch-controls { display: block; position: absolute; inset: 0; pointer-events: none; }
   .touch-help { display: block; font-size: 14px; line-height: 1.5; }
   .keyboard-help, .vehicle-prompt, .location-hud > div:nth-child(2) { display: none !important; }

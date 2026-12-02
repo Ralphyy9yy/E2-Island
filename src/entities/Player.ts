@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createCharacter } from './CharacterModel';
 
-export type PlayerPose = 'idle' | 'run' | 'jump' | 'fly' | 'bike' | 'boat' | 'jetplane';
+export type PlayerPose = 'idle' | 'run' | 'jump' | 'bike' | 'boat' | 'jetplane';
 
 export class Player {
   readonly group = new THREE.Group();
@@ -46,17 +46,7 @@ export class Player {
     this.leftArm.rotation.z = mounted ? -0.12 : -0.07;
     this.rightArm.rotation.z = mounted ? 0.12 : 0.07;
 
-    if (pose === 'fly') {
-      this.bodyPivot.rotation.x=0.12+speedRatio*0.18;
-      this.bodyPivot.position.y=Math.sin(this.animTime)*0.012;
-      this.head.rotation.x=-0.1;
-      this.leftArm.rotation.x=this.rightArm.rotation.x=-0.35;
-      this.leftArm.rotation.z=-0.62;
-      this.rightArm.rotation.z=0.62;
-      this.leftLeg.rotation.x=0.15;
-      this.rightLeg.rotation.x=0.3;
-      this.knees.forEach(knee=>knee.rotation.x=THREE.MathUtils.lerp(knee.rotation.x,0.35,blend));
-    } else if (pose === 'idle') {
+    if (pose === 'idle') {
       const bob = Math.sin(this.animTime) * 0.008;
       this.bodyPivot.position.y = bob;
       this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, Math.sin(this.animTime) * 0.05, blend);

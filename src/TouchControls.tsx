@@ -53,14 +53,11 @@ export function TouchControls({ engine, hud }: { engine: React.MutableRefObject<
       <div className="touch-thumb" style={{ transform: `translate(${stick.x}px, ${stick.y}px)` }} />
     </div>
     <div className="touch-actions">
-      {hud.mode === 'walk' && <button className="touch-action touch-enter" onClick={() => engine.current?.toggleFlight()}>
-        {hud.flight === 'off' ? 'Fly' : hud.flight === 'landing' ? 'Hover' : 'Land'}
-      </button>}
       {(hud.nearbyVehicle || hud.mode !== 'walk') && <button className="touch-action touch-enter"
         onClick={() => engine.current?.interact()}>{hud.mode === 'walk' ? 'Ride' : 'Exit'}</button>}
       <div className="touch-action-row">
-        <button className="touch-action" {...hold('ShiftLeft')}>{hud.flight !== 'off' ? 'Down' : hud.mode === 'walk' ? 'Sprint' : 'Brake'}</button>
-        <button className="touch-action touch-primary" {...hold('Space')}>{hud.flight !== 'off' ? 'Up' : hud.mode === 'walk' ? 'Jump' : 'Boost'}</button>
+        <button className="touch-action" {...hold('ShiftLeft')}>{hud.mode === 'walk' ? 'Sprint' : 'Brake'}</button>
+        <button className="touch-action touch-primary" {...hold('Space')}>{hud.mode === 'walk' ? 'Jump' : 'Boost'}</button>
       </div>
     </div>
     <div className="touch-camera-hint">Swipe the scene to look · Pinch to zoom</div>

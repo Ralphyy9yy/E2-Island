@@ -12,7 +12,6 @@ export type BiomeName = 'Main Street' | 'E2 Island' | 'Ocean' | 'Sky' | 'Retro A
 
 export interface HudState {
   mode: GameMode;
-  flight: 'off' | 'flying' | 'landing';
   biome: BiomeName;
   speedKmh: number;
   altitude: number;
@@ -45,8 +44,6 @@ export class GameEngine {
   readonly sound = new SoundEngine();
 
   private mode: GameMode = 'walk';
-  private flight: HudState['flight'] = 'off';
-  private takeoffHeight = 0;
   private lastBikeGround = new THREE.Vector3(5.5, 2.15, 26);
   private playerPos = new THREE.Vector3(0, 3.6, 62);
   private playerYaw = Math.PI; // facing -Z across Stone Bridge toward E2 WORLD Arch & Citadel
@@ -262,7 +259,6 @@ export class GameEngine {
     this.keys.add(code);
 
     if (code === 'KeyE' && !e.repeat) this.toggleMountNearest();
-    else if (code === 'KeyF' && !e.repeat) this.toggleFlight();
     else if (code === 'KeyR') this.respawnMainStreet();
   };
 
@@ -281,20 +277,6 @@ export class GameEngine {
 
   interact(): void {
     if (this.player) this.toggleMountNearest();
-  }
-
-  toggleFlight(): void {
-    if (!this.player || this.mode !== 'walk') return;
-    this.sound.init();
-    if (this.flight === 'off') {
-      this.flight='flying';
-      this.takeoffHeight=Math.min(150,this.playerPos.y+2.5);
-      this.verticalVel=0;
-      this.isGrounded=false;
-    } else {
-      this.flight=this.flight==='landing'?'flying':'landing';
-      this.takeoffHeight=0;
-    }
   }
 
   private clearInput = (): void => {
@@ -367,7 +349,6 @@ export class GameEngine {
   }
 
   respawnMainStreet(): void {
-    this.flight='off';
     this.switchMode('walk');
     this.playerPos.set(0, 3.6, 62);
     this.playerYaw = Math.PI;
@@ -387,7 +368,7 @@ export class GameEngine {
   }
 
   private findNearbyVehicle(): BaseVehicle | null {
-    if (this.mode !== 'walk' || this.flight !== 'off') return null;
+    if (this.mode !== 'walk') return null;
     let best: BaseVehicle | null = null;
     let bestDist = 4.8;
     for (const v of this.getVehicles()) {
@@ -432,7 +413,6 @@ export class GameEngine {
     }
 
     this.mode = target;
-    this.flight = 'off';
     this.sound.playMount();
 
     if (target !== 'walk') {
@@ -462,9 +442,7 @@ export class GameEngine {
   }
 
   private updateWalk(dt: number): number {
-    if (this.flight !== 'off') return this.updateFlight(dt);
     this.charController.enableAutostep(0.55, 0.25, true);
-    this.charController.enableSnapToGround(0.35);
     const { forward, turn, shift, space } = this.getInputAxes();
     const moveSpeed = shift ? 13.5 : 8.2;
 
@@ -528,43 +506,6 @@ export class GameEngine {
     this.player.updateAnimation(dt, pose, isMoving ? (shift ? 1.0 : 0.6) : 0);
 
     return isMoving ? moveSpeed : 0;
-  }
-
-  private updateFlight(dt: number): number {
-    const {forward,turn,space,shift}=this.getInputAxes();
-    this.charController.disableAutostep();
-    this.charController.disableSnapToGround();
-    const velocity=new THREE.Vector3(
-      -Math.sin(this.camYaw)*forward-Math.cos(this.camYaw)*turn,
-      0,
-      -Math.cos(this.camYaw)*forward+Math.sin(this.camYaw)*turn
-    ).clampLength(0,1).multiplyScalar(16);
-    velocity.y=this.flight==='landing' ? -8 : (Number(space)-Number(shift))*11;
-    if(this.flight==='flying' && this.takeoffHeight>this.playerPos.y+0.1 && !shift) velocity.y=7;
-    else this.takeoffHeight=0;
-    const current=this.playerBody.translation();
-    const water=this.island.getWaterHeightAt(current.x,current.z,this.elapsedTime);
-    const desired={
-      x:THREE.MathUtils.clamp(current.x+velocity.x*dt,-350,350)-current.x,
-      y:THREE.MathUtils.clamp(current.y+velocity.y*dt,water+1.05,150)-current.y,
-      z:THREE.MathUtils.clamp(current.z+velocity.z*dt,-350,350)-current.z,
-    };
-    this.charController.computeColliderMovement(this.playerCollider,desired);
-    const corrected=this.charController.computedMovement();
-    const next={x:current.x+corrected.x,y:current.y+corrected.y,z:current.z+corrected.z};
-    this.playerBody.setNextKinematicTranslation(next);
-    this.playerPos.set(next.x,next.y,next.z);
-    this.player.group.position.set(next.x,next.y-0.85,next.z);
-    if(velocity.x*velocity.x+velocity.z*velocity.z>0.1) {
-      const target=Math.atan2(velocity.x,velocity.z);
-      this.playerYaw+=Math.atan2(Math.sin(target-this.playerYaw),Math.cos(target-this.playerYaw))*(1-Math.exp(-8*dt));
-    }
-    this.player.group.rotation.y=this.playerYaw;
-    if(this.flight==='landing' && this.charController.computedGrounded()) {
-      this.flight='off';this.isGrounded=true;this.verticalVel=0;
-      this.player.updateAnimation(dt,'idle');
-    } else this.player.updateAnimation(dt,'fly',Math.min(1,velocity.length()/20));
-    return Math.hypot(corrected.x,corrected.y,corrected.z)/Math.max(dt,0.001);
   }
 
   private updateBike(dt: number): number {
@@ -850,7 +791,6 @@ export class GameEngine {
 
       this.onHudUpdate({
         mode: this.mode,
-        flight: this.flight,
         biome: this.detectBiome(),
         speedKmh: Math.round(speed * 3.6),
         altitude: Math.max(0, Math.round(this.playerPos.y)),
