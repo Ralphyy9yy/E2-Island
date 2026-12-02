@@ -163,8 +163,9 @@ export default function App() {
             <div style={{ fontWeight: 800, marginBottom: 4, color: '#99f6e4' }}>
               CONTROLS
             </div>
-            <div className="touch-help">Use the left stick to move or steer. Exit an airborne plane to deploy glider wings. While gliding, steer with the stick, hold Flare to slow down or Dive to descend faster. Swipe to look; pinch to zoom.</div>
+            <div className="touch-help">Use the left stick to move or steer. On the bike, tap Jump to launch and hold it in the air for a short glide. Exit an airborne plane to deploy wings, then use Flare or Dive. Swipe to look; pinch to zoom.</div>
             <div className="keyboard-help">
+            <div>Bike: tap Space to jump; hold in the air for a short glide.</div>
             <div>Exit an airborne plane to glide. A/D steer, W dive, S slow, Space flare.</div>
             <div>
               <span className="kbd">W A S D</span> Move / Steer / Pitch

@@ -57,7 +57,7 @@ export function TouchControls({ engine, hud }: { engine: React.MutableRefObject<
         onClick={() => engine.current?.interact()}>{hud.mode === 'walk' ? 'Ride' : 'Exit'}</button>}
       <div className="touch-action-row">
         <button className="touch-action" {...hold('ShiftLeft')}>{hud.gliding ? 'Dive' : hud.mode === 'walk' ? 'Sprint' : 'Brake'}</button>
-        <button className="touch-action touch-primary" {...hold('Space')}>{hud.gliding ? 'Flare' : hud.mode === 'walk' ? 'Jump' : 'Boost'}</button>
+        <button className="touch-action touch-primary" {...hold('Space')}>{hud.gliding ? 'Flare' : hud.mode === 'walk' || hud.mode === 'bike' ? 'Jump' : 'Boost'}</button>
       </div>
     </div>
     <div className="touch-camera-hint">Swipe the scene to look · Pinch to zoom</div>

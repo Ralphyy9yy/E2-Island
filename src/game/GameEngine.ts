@@ -47,6 +47,11 @@ export class GameEngine {
   private mode: GameMode = 'walk';
   private gliding=false;
   private glideSpeed=18;
+  private bikeAirborne=false;
+  private bikeVerticalVel=0;
+  private bikeJumpHeld=false;
+  private bikeGlideRemaining=0;
+  private bikeSuspension=0;
   private lastBikeGround = new THREE.Vector3(5.5, 2.15, 26);
   private playerPos = new THREE.Vector3(0, 3.6, 62);
   private playerYaw = Math.PI; // facing -Z across Stone Bridge toward E2 WORLD Arch & Citadel
@@ -354,6 +359,7 @@ export class GameEngine {
   respawnMainStreet(): void {
     this.switchMode('walk');
     this.gliding=false;
+    this.bikeAirborne=false;this.bikeVerticalVel=0;this.bikeJumpHeld=false;
     this.playerPos.set(0, 3.6, 62);
     this.playerYaw = Math.PI;
     this.camYaw = 0;
@@ -433,7 +439,14 @@ export class GameEngine {
 
     if (target !== 'walk') {
       const v = this.getVehicleByType(target);
-      if (target === 'bike') this.lastBikeGround.copy(v.group.position);
+      if (target === 'bike') {
+        const support=supportHeight(this.island.colliders,v.group.position.x,v.group.position.z,v.group.position.y+0.15);
+        this.bikeAirborne=support===null || v.group.position.y-support>0.35;
+        if(!this.bikeAirborne)this.lastBikeGround.copy(v.group.position);
+        this.bikeVerticalVel=this.bikeAirborne?-2:0;
+        this.bikeGlideRemaining=0;
+        this.bikeJumpHeld=this.getInputAxes().space;
+      }
 
       // Mount player inside vehicle seatAnchor
       v.seatAnchor.add(this.player.group);
@@ -557,79 +570,64 @@ export class GameEngine {
   }
 
   private updateBike(dt: number): number {
-    this.charController.enableAutostep(0.55, 0.25, true);
-    const { forward, turn, shift, space } = this.getInputAxes();
-    this.bike.update(
-      dt,
-      this.elapsedTime,
-      { forward, turn, boost: space, brake: shift },
-      this.particles
-    );
-
-    const dir = new THREE.Vector3(0, 0, 1).applyAxisAngle(
-      new THREE.Vector3(0, 1, 0),
-      this.bike.group.rotation.y
-    );
-
-    // Resolve small terrain rises ahead of the tire before the horizontal
-    // sweep. Otherwise a capsule pressed into a stair seam loses all forward
-    // speed before Rapier's autostep can find its landing surface.
-    if (Math.abs(this.bike.speed) > 0.02) {
-      const lookAhead = Math.sign(this.bike.speed) * (0.45 + Math.abs(this.bike.speed) * dt);
-      const step = supportHeight(this.island.colliders,
-        this.bike.group.position.x + dir.x * lookAhead,
-        this.bike.group.position.z + dir.z * lookAhead,
-        this.bike.group.position.y + 0.55);
-      if (step !== null && step > this.bike.group.position.y) {
-        this.bike.group.position.y = step + 0.06;
-      }
+    const {forward,turn,shift,space}=this.getInputAxes();
+    const ground=supportHeight(this.island.colliders,this.bike.group.position.x,this.bike.group.position.z,this.bike.group.position.y+0.15);
+    const canJump=!this.bikeAirborne && ((ground!==null && Math.abs(this.bike.group.position.y-ground)<0.3) || this.charController.computedGrounded());
+    if(space && !this.bikeJumpHeld && canJump) {
+      this.bikeAirborne=true;this.bikeVerticalVel=9;
+      this.bikeGlideRemaining=0.9;this.sound.playJump();
     }
-
-    // Synchronize immediately: next-translation alone leaves collision queries
-    // at the previous walking position when mounting a distant vehicle.
-    this.playerBody.setTranslation({
-      x: this.bike.group.position.x,
-      y: this.bike.group.position.y + 0.85,
-      z: this.bike.group.position.z,
-    }, true);
-    this.world.propagateModifiedBodyPositionsToColliders();
-    const desired = {
-      x: dir.x * this.bike.speed * dt,
-      y: -12 * dt,
-      z: dir.z * this.bike.speed * dt,
-    };
-    this.charController.computeColliderMovement(this.playerCollider, desired);
-    const corrected = this.charController.computedMovement();
-
-    const nextX = this.bike.group.position.x + corrected.x;
-    const nextZ = this.bike.group.position.z + corrected.z;
-    const yaw = this.bike.group.rotation.y;
-    const tiresSupported = [-1.15, 1.35].every(offset =>
-      supportHeight(this.island.colliders, nextX + Math.sin(yaw) * offset,
-        nextZ + Math.cos(yaw) * offset, this.bike.group.position.y + 0.65) !== null);
-    if (tiresSupported) {
-      this.bike.group.position.x = nextX;
-      this.bike.group.position.y += corrected.y;
-      this.bike.group.position.z = nextZ;
-      this.lastBikeGround.copy(this.bike.group.position);
+    this.bikeJumpHeld=space;
+    const gliding=this.bikeAirborne && space && this.bikeVerticalVel<=0 && this.bikeGlideRemaining>0 && Math.abs(this.bike.speed)>4;
+    if(this.bikeAirborne) {
+      this.charController.disableAutostep();this.charController.disableSnapToGround();
+      this.bikeVerticalVel-= (gliding?5:22)*dt;
+      if(gliding) {this.bikeVerticalVel=Math.max(-3,this.bikeVerticalVel);this.bikeGlideRemaining=Math.max(0,this.bikeGlideRemaining-dt);}
     } else {
-      this.bike.speed = 0;
-      this.bike.group.position.copy(this.lastBikeGround);
+      this.charController.enableAutostep(0.55,0.25,true);this.charController.enableSnapToGround(0.35);
+      this.bikeVerticalVel=-12;
     }
-    this.playerBody.setTranslation({ x: this.bike.group.position.x,
-      y: this.bike.group.position.y + 0.85, z: this.bike.group.position.z }, true);
-    this.playerBody.setNextKinematicTranslation({ x: this.bike.group.position.x,
-      y: this.bike.group.position.y + 0.85, z: this.bike.group.position.z });
-
-    // Damp speed if blocked by a building/wall
-    const desiredHoriz = Math.hypot(desired.x, desired.z);
-    const actualHoriz = Math.hypot(corrected.x, corrected.z);
-    if (desiredHoriz > 0.05 && actualHoriz < desiredHoriz * 0.35) {
-      this.bike.speed *= 0.4;
+    this.bike.update(dt,this.elapsedTime,{forward,turn,boost:gliding,brake:shift,airborne:this.bikeAirborne},this.particles);
+    const dir=new THREE.Vector3(0,0,1).applyAxisAngle(new THREE.Vector3(0,1,0),this.bike.group.rotation.y);
+    if(!this.bikeAirborne && Math.abs(this.bike.speed)>0.02) {
+      const lookAhead=Math.sign(this.bike.speed)*(0.45+Math.abs(this.bike.speed)*dt);
+      const step=supportHeight(this.island.colliders,this.bike.group.position.x+dir.x*lookAhead,
+        this.bike.group.position.z+dir.z*lookAhead,this.bike.group.position.y+0.55);
+      if(step!==null && step>this.bike.group.position.y)this.bike.group.position.y=step+0.06;
     }
-
-    this.playerPos.copy(this.bike.group.position);
-    this.player.updateAnimation(dt, 'bike');
+    this.playerBody.setTranslation({x:this.bike.group.position.x,y:this.bike.group.position.y+0.85,z:this.bike.group.position.z},true);
+    this.world.propagateModifiedBodyPositionsToColliders();
+    const desired={x:dir.x*this.bike.speed*dt,y:this.bikeVerticalVel*dt,z:dir.z*this.bike.speed*dt};
+    this.charController.computeColliderMovement(this.playerCollider,desired);
+    const corrected=this.charController.computedMovement();
+    const next=this.bike.group.position.clone().add(new THREE.Vector3(corrected.x,corrected.y,corrected.z));
+    const yaw=this.bike.group.rotation.y;
+    const tiresSupported=[-1.15,1.35].every(offset=>supportHeight(this.island.colliders,
+      next.x+Math.sin(yaw)*offset,next.z+Math.cos(yaw)*offset,next.y+0.65)!==null);
+    if(this.bikeAirborne) {
+      this.bike.group.position.copy(next);
+      if(this.bikeVerticalVel>0 && corrected.y<desired.y*0.5)this.bikeVerticalVel=0;
+      if(this.bikeVerticalVel<=0 && this.charController.computedGrounded()) {
+        this.bikeSuspension=Math.min(0.15,Math.abs(this.bikeVerticalVel)*0.012);
+        this.bikeAirborne=false;this.bikeVerticalVel=0;this.bikeGlideRemaining=0;
+        if(tiresSupported)this.lastBikeGround.copy(next);
+      } else if(next.y<=this.island.getWaterHeightAt(next.x,next.z,this.elapsedTime)+0.2) {
+        // Water is a failed landing, never a drivable or floating surface.
+        this.bike.group.position.copy(this.lastBikeGround);
+        this.bike.speed=0;this.bikeAirborne=false;this.bikeVerticalVel=0;this.bikeGlideRemaining=0;
+      }
+    } else if(tiresSupported) {
+      this.bike.group.position.copy(next);this.lastBikeGround.copy(next);
+    } else {this.bike.speed=0;this.bike.group.position.copy(this.lastBikeGround);}
+    const bodyPosition={x:this.bike.group.position.x,y:this.bike.group.position.y+0.85,z:this.bike.group.position.z};
+    this.playerBody.setTranslation(bodyPosition,true);this.playerBody.setNextKinematicTranslation(bodyPosition);
+    const desiredHoriz=Math.hypot(desired.x,desired.z),actualHoriz=Math.hypot(corrected.x,corrected.z);
+    if(desiredHoriz>0.05 && actualHoriz<desiredHoriz*0.35)this.bike.speed*=0.4;
+    this.bikeSuspension*=Math.exp(-12*dt);
+    this.bike.visualPivot.position.y=-this.bikeSuspension;
+    const pitch=this.bikeAirborne?THREE.MathUtils.clamp(-this.bikeVerticalVel*0.025,-0.2,0.22):0;
+    this.bike.visualPivot.rotation.x=THREE.MathUtils.lerp(this.bike.visualPivot.rotation.x,pitch,1-Math.exp(-8*dt));
+    this.playerPos.copy(this.bike.group.position);this.player.updateAnimation(dt,'bike');
     return Math.abs(this.bike.speed);
   }
 

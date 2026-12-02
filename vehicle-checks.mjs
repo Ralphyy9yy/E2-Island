@@ -41,6 +41,36 @@ const result = await build({
         assert.equal(engine.bike.speed, 0, 'bike stops at water boundary');
         engine.keys.clear();
       }
+      const prepareJump=(x=0,z=20,speed=0)=>{
+        engine.keys.clear();engine.setTouchMove(0,0);
+        engine.bike.group.position.set(x,2.16,z);engine.bike.group.rotation.y=0;engine.bike.speed=speed;
+        engine.lastBikeGround.copy(engine.bike.group.position);
+        engine.bikeAirborne=false;engine.bikeJumpHeld=false;engine.bikeVerticalVel=0;
+        engine.playerBody.setTranslation({x,y:3.01,z},true);
+        engine.playerBody.setNextKinematicTranslation({x,y:3.01,z});engine.world.step();
+      };
+      const bikeFrame=()=>{engine.world.step();engine.updateBike(1/60);};
+      prepareJump();engine.keys.add('Space');bikeFrame();engine.keys.delete('Space');
+      let apex=engine.bike.group.position.y,plainFrames=1;
+      while(engine.bikeAirborne && plainFrames<180){bikeFrame();apex=Math.max(apex,engine.bike.group.position.y);plainFrames++;}
+      assert.ok(apex>3.5,'motorcycle jumps above its starting surface');
+      assert.equal(engine.bikeAirborne,false,'motorcycle lands after tap jump');
+      assert.ok(engine.bike.group.position.y>2 && engine.bike.group.position.y<2.4,'landing returns tires to road');
+      prepareJump(0,0,18);engine.keys.add('Space');bikeFrame();
+      let glideFrames=1;
+      while(engine.bikeAirborne && glideFrames<240){bikeFrame();glideFrames++;}
+      assert.ok(glideFrames>plainFrames+8,'holding jump extends airtime while moving');
+      assert.ok(glideFrames<240,'glide fuel runs out and bike lands');
+      for(let i=0;i<30;i++)bikeFrame();
+      assert.equal(engine.bikeAirborne,false,'holding jump does not trigger repeated jumps');
+      engine.keys.delete('Space');bikeFrame();engine.keys.add('Space');bikeFrame();
+      assert.equal(engine.bikeAirborne,true,'release and press allows another grounded jump');
+      prepareJump(0,78,18);engine.keys.add('Space');bikeFrame();engine.keys.delete('Space');
+      for(let i=0;i<180;i++)bikeFrame();
+      assert.equal(engine.bikeAirborne,false,'bike stops being airborne after ocean impact');
+      assert.notEqual(supportHeight(engine.island.colliders,engine.bike.group.position.x,engine.bike.group.position.z),null,'water landing recovers to solid ground');
+      assert.equal(engine.bike.speed,0,'water recovery stops the motorcycle');
+      engine.keys.clear();
       engine.sound.init=()=>{};
       engine.jetplane.group.position.set(200,50,200);engine.jetplane.yaw=0;engine.jetplane.speed=28;
       engine.switchMode('jetplane');engine.switchMode('walk');

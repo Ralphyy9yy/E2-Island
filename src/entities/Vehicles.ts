@@ -9,6 +9,7 @@ export interface VehicleInput {
   turn: number; // -1..1
   boost: boolean;
   brake: boolean;
+  airborne?: boolean;
 }
 
 export abstract class BaseVehicle {
@@ -97,8 +98,8 @@ export class VoxelBike extends BaseVehicle {
     particles: VoxelParticleSystem
   ): void {
     const maxSpeed = input.boost ? 34 : 25;
-    const accel = 32;
-    const drag = 6.5;
+    const accel = input.airborne ? 4 : 32;
+    const drag = input.airborne ? 0.18 : 6.5;
 
     if (input.forward !== 0) {
       this.speed += input.forward * accel * dt;
@@ -106,14 +107,14 @@ export class VoxelBike extends BaseVehicle {
       this.speed = THREE.MathUtils.lerp(this.speed, 0, Math.min(1, drag * dt));
     }
     if (input.brake) {
-      this.speed = THREE.MathUtils.lerp(this.speed, 0, Math.min(1, 10 * dt));
+      this.speed = THREE.MathUtils.lerp(this.speed, 0, Math.min(1, (input.airborne ? 1.5 : 10) * dt));
     }
     this.speed = THREE.MathUtils.clamp(this.speed, -10, maxSpeed);
 
     const turnFactor = Math.min(1, Math.abs(this.speed) / 5) / (1 + Math.abs(this.speed) / 28);
     for (const wheel of this.wheels) wheel.rotation.x += this.speed * dt / 0.52;
     const dirSign = this.speed >= -0.2 ? 1 : -1;
-    this.group.rotation.y += input.turn * 2.5 * turnFactor * dirSign * dt;
+    this.group.rotation.y += input.turn * 2.5 * turnFactor * dirSign * dt * (input.airborne ? 0.35 : 1);
 
     // Lean into corners (negative Z rotation leans left when turning left)
     const targetLean = -input.turn * 0.34 * Math.min(1, Math.abs(this.speed) / 14);
@@ -140,7 +141,7 @@ export class VoxelBike extends BaseVehicle {
             0.42
           );
         }
-      } else {
+      } else if (!input.airborne) {
         const back = new THREE.Vector3(0, 0.2, -1.2).applyAxisAngle(
           new THREE.Vector3(0, 1, 0),
           rotY
