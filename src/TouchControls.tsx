@@ -22,7 +22,7 @@ export function TouchControls({ engine, hud }: { engine: React.MutableRefObject<
     let y = (event.clientY - box.top - box.height / 2) / (box.width * 0.32);
     const length = Math.hypot(x, y);
     if (length > 1) { x /= length; y /= length; }
-    setStick({ x: x * 40, y: y * 40 });
+    setStick({ x: x * box.width * 0.28, y: y * box.width * 0.28 });
     const scale = length < 0.12 ? 0 : (Math.min(length, 1) - 0.12) / (0.88 * Math.min(length, 1));
     engine.current?.setTouchMove(-y * scale, -x * scale);
   };
