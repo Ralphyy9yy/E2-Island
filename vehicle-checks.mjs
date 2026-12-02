@@ -1,0 +1,60 @@
+import { build } from 'esbuild';
+
+const result = await build({
+  stdin: {
+    contents: `
+      import assert from 'node:assert/strict';
+      import { E2Island } from './src/world/E2Island.ts';
+      import { supportHeight, hullIsClear, flightBlocked } from './src/game/VehicleSurfaces.ts';
+      import { Player } from './src/entities/Player.ts';
+      import { VoxelBike, VoxelBoat, VoxelJetplane } from './src/entities/Vehicles.ts';
+      const island = new E2Island();
+      assert.equal(supportHeight(island.colliders, 100, 100), null, 'ocean cannot support tires');
+      assert.equal(supportHeight(island.colliders, 0, 74), 2.1, 'bridge supports tires above water');
+      assert.equal(supportHeight(island.colliders, 47, 10), 2.15, 'runway elevation');
+      assert.equal(hullIsClear(island.colliders, 24, 80, Math.PI), true, 'harbor spawn clears dock');
+      assert.equal(hullIsClear(island.colliders, 0, 20, 0), false, 'boat blocked by land');
+      assert.equal(hullIsClear(island.colliders, 24, 74, 0), false, 'hull blocked by dock');
+      assert.equal(hullIsClear(island.colliders, 110, 100, 0), true, 'open water navigable');
+      assert.equal(flightBlocked(island.colliders, {x:-40,y:8,z:-20}, {x:10,y:8,z:-20}), true, 'swept jet catches building at speed');
+      assert.equal(flightBlocked(island.colliders, {x:100,y:90,z:100}, {x:130,y:90,z:130}), false, 'open sky navigable');
+      const player = new Player();
+      for (const pose of ['idle', 'run', 'jump', 'bike', 'boat', 'jetplane']) player.updateAnimation(1/60, pose, 1);
+      for (const model of [player, new VoxelBike(), new VoxelBoat(), new VoxelJetplane()]) {
+        model.group.updateMatrixWorld(true);
+        let vertices = 0;
+        model.group.traverse(node => {
+          if (!node.isMesh) return;
+          const pos = node.geometry.attributes.position;
+          vertices += pos.count;
+          assert.ok(Array.from(pos.array).every(Number.isFinite), 'finite model geometry');
+        });
+        assert.ok(vertices > 1000, 'detailed model generated');
+      }
+      const particles = { emit() {} };
+      const bike = new VoxelBike();
+      bike.update(1/60, 0, {forward:0, turn:1, boost:false, brake:false}, particles);
+      assert.equal(bike.group.rotation.y, 0, 'stationary motorcycle cannot spin in place');
+      bike.speed = 20;
+      bike.update(0.1, 0, {forward:0, turn:0, boost:false, brake:true}, particles);
+      assert.ok(bike.speed < 10, 'motorcycle brake slows wheels');
+      const boat = new VoxelBoat();
+      boat.speed = 15;
+      boat.update(0.1, 0, {forward:0, turn:0, boost:false, brake:true}, particles, () => 0);
+      assert.ok(boat.speed < 10, 'boat brake applies water drag');
+      const jet = new VoxelJetplane();
+      jet.speed = 28;
+      for (let i=0; i<120; i++) jet.update(1/60, i/60, {forward:0, turn:0, boost:false, brake:true}, particles);
+      assert.ok(jet.speed < 1, 'jet can decelerate to stop for landing');
+      console.log('PASS: shoreline, bridge, dock, open-water, swept-flight collisions and all character/vehicle geometry.');
+    `,
+    resolveDir: process.cwd(),
+    sourcefile: 'vehicle-checks.ts',
+    loader: 'ts',
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false,
+});
+await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));

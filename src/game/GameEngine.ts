@@ -5,6 +5,7 @@ import { Player, PlayerPose } from '../entities/Player';
 import { BaseVehicle, VehicleType, VoxelBike, VoxelBoat, VoxelJetplane } from '../entities/Vehicles';
 import { VoxelParticleSystem } from '../voxel/VoxelBuilder';
 import { SoundEngine } from '../audio/SoundEngine';
+import { supportHeight, hullIsClear, flightBlocked } from './VehicleSurfaces';
 
 export type GameMode = 'walk' | VehicleType;
 export type BiomeName = 'Main Street' | 'E2 Island' | 'Ocean' | 'Sky' | 'Retro Arcade' | 'Harbor Docks' | 'Airstrip';
@@ -43,6 +44,7 @@ export class GameEngine {
   readonly sound = new SoundEngine();
 
   private mode: GameMode = 'walk';
+  private lastBikeGround = new THREE.Vector3(5.5, 2.15, 26);
   private playerPos = new THREE.Vector3(0, 3.6, 62);
   private playerYaw = Math.PI; // facing -Z across Stone Bridge toward E2 WORLD Arch & Citadel
   private verticalVel = 0;
@@ -210,7 +212,7 @@ export class GameEngine {
 
     // Spawn Jetplane on Coastal Airstrip
     this.jetplane = new VoxelJetplane();
-    this.jetplane.group.position.set(47, 2.25, 16);
+    this.jetplane.group.position.set(47, 3.2, 16);
     this.jetplane.yaw = Math.PI;
     this.jetplane.group.rotation.y = Math.PI;
     this.scene.add(this.jetplane.group);
@@ -356,11 +358,14 @@ export class GameEngine {
       const dist = v.group.position.distanceTo(this.playerPos);
       if (dist > 14) {
         if (target === 'bike') {
-          v.group.position.set(this.playerPos.x, Math.max(2.2, this.playerPos.y), this.playerPos.z);
+          const ground = supportHeight(this.island.colliders, this.playerPos.x, this.playerPos.z, this.playerPos.y + 1);
+          if (ground === null) v.group.position.copy(this.lastBikeGround);
+          else v.group.position.set(this.playerPos.x, ground + 0.06, this.playerPos.z);
+          v.speed = 0;
           v.group.rotation.set(0, this.playerYaw, 0);
         } else if (target === 'boat') {
           // If player is on land, spawn boat in ocean south of harbor or current pos if over water
-          const overLand = Math.abs(this.playerPos.x) < 76 && Math.abs(this.playerPos.z) < 70;
+          const overLand = !hullIsClear(this.island.colliders, this.playerPos.x, this.playerPos.z, this.playerYaw);
           if (overLand) {
             v.group.position.set(24, 0.2, 80);
             v.group.rotation.set(0, Math.PI, 0);
@@ -371,7 +376,7 @@ export class GameEngine {
         } else if (target === 'jetplane') {
           v.group.position.set(
             this.playerPos.x,
-            Math.max(4.5, this.playerPos.y + 1.5),
+            Math.max(18, this.playerPos.y + 12),
             this.playerPos.z
           );
           this.jetplane.yaw = this.playerYaw;
@@ -380,6 +385,8 @@ export class GameEngine {
           v.speed = 24;
         }
       }
+
+      if (target === 'bike') this.lastBikeGround.copy(v.group.position);
 
       // Mount player inside vehicle seatAnchor
       v.seatAnchor.add(this.player.group);
@@ -481,12 +488,13 @@ export class GameEngine {
       this.bike.group.rotation.y
     );
 
-    // Move via character controller for smooth building/curb collisions
-    this.playerBody.setNextKinematicTranslation({
+    // Synchronize immediately: next-translation alone leaves collision queries
+    // at the previous walking position when mounting a distant vehicle.
+    this.playerBody.setTranslation({
       x: this.bike.group.position.x,
       y: this.bike.group.position.y + 0.85,
       z: this.bike.group.position.z,
-    });
+    }, true);
     const desired = {
       x: dir.x * this.bike.speed * dt,
       y: -12 * dt,
@@ -495,9 +503,23 @@ export class GameEngine {
     this.charController.computeColliderMovement(this.playerCollider, desired);
     const corrected = this.charController.computedMovement();
 
-    this.bike.group.position.x += corrected.x;
-    this.bike.group.position.y = Math.max(0.3, this.bike.group.position.y + corrected.y);
-    this.bike.group.position.z += corrected.z;
+    const nextX = this.bike.group.position.x + corrected.x;
+    const nextZ = this.bike.group.position.z + corrected.z;
+    const yaw = this.bike.group.rotation.y;
+    const tiresSupported = [-1.15, 1.35].every(offset =>
+      supportHeight(this.island.colliders, nextX + Math.sin(yaw) * offset,
+        nextZ + Math.cos(yaw) * offset, this.bike.group.position.y + 0.65) !== null);
+    if (tiresSupported) {
+      this.bike.group.position.x = nextX;
+      this.bike.group.position.y += corrected.y;
+      this.bike.group.position.z = nextZ;
+      this.lastBikeGround.copy(this.bike.group.position);
+    } else {
+      this.bike.speed = 0;
+      this.bike.group.position.copy(this.lastBikeGround);
+    }
+    this.playerBody.setTranslation({ x: this.bike.group.position.x,
+      y: this.bike.group.position.y + 0.85, z: this.bike.group.position.z }, true);
 
     // Damp speed if blocked by a building/wall
     const desiredHoriz = Math.hypot(desired.x, desired.z);
@@ -513,6 +535,7 @@ export class GameEngine {
 
   private updateBoat(dt: number): number {
     const { forward, turn, shift, space } = this.getInputAxes();
+    const previousYaw = this.boat.group.rotation.y;
     this.boat.update(
       dt,
       this.elapsedTime,
@@ -520,6 +543,11 @@ export class GameEngine {
       this.particles,
       (x, z, t) => this.island.getWaterHeightAt(x, z, t)
     );
+
+    if (!hullIsClear(this.island.colliders, this.boat.group.position.x,
+      this.boat.group.position.z, this.boat.group.rotation.y)) {
+      this.boat.group.rotation.y = previousYaw;
+    }
 
     const dir = new THREE.Vector3(0, 0, 1).applyAxisAngle(
       new THREE.Vector3(0, 1, 0),
@@ -529,12 +557,11 @@ export class GameEngine {
     const nextZ = this.boat.group.position.z + dir.z * this.boat.speed * dt;
 
     // Keep boat out of main island landmass
-    const insideIsland = Math.abs(nextX) < 77 && Math.abs(nextZ) < 71;
-    if (!insideIsland) {
+    if (hullIsClear(this.island.colliders, nextX, nextZ, this.boat.group.rotation.y)) {
       this.boat.group.position.x = nextX;
       this.boat.group.position.z = nextZ;
     } else {
-      this.boat.speed *= -0.35;
+      this.boat.speed = 0;
     }
 
     this.playerPos.copy(this.boat.group.position);
@@ -551,38 +578,39 @@ export class GameEngine {
       this.particles
     );
 
-    this.jetplane.group.position.addScaledVector(this.jetplane.velocity, dt);
+    const previous = this.jetplane.group.position.clone();
+    const next = previous.clone().addScaledVector(this.jetplane.velocity, dt);
+    const runway = this.island.colliders.find(box => box.tag === 'runway');
+    const runwayTop = runway ? runway.cy + runway.hy + 0.85 : 3;
+    const overRunway = runway && Math.abs(next.x - runway.cx) < runway.hx - 3.7 &&
+      Math.abs(next.z - runway.cz) < runway.hz - 3.7;
+    const gentleLanding = overRunway && this.jetplane.speed < 19 &&
+      Math.abs(this.jetplane.pitch) < 0.2 && Math.abs(this.jetplane.roll) < 0.2 &&
+      next.y <= runwayTop + 0.2 && previous.y >= runwayTop - 0.2;
 
-    // Prevent diving under ocean, island ground, or Floating Sky Islands
-    const overIsland =
-      Math.abs(this.jetplane.group.position.x) < 72 &&
-      Math.abs(this.jetplane.group.position.z) < 66;
-    let minAlt = overIsland ? 3.2 : 1.5;
-
-    for (const box of this.island.skyIslandBoxes) {
-      if (
-        this.jetplane.group.position.x >= box.min.x &&
-        this.jetplane.group.position.x <= box.max.x &&
-        this.jetplane.group.position.z >= box.min.z &&
-        this.jetplane.group.position.z <= box.max.z
-      ) {
-        // Sky island top surface is at box.min.y + 3.0
-        const islandTop = box.min.y + 3.2;
-        if (this.jetplane.group.position.y >= islandTop - 1.5) {
-          minAlt = Math.max(minAlt, islandTop);
-        }
-      }
+    if (gentleLanding) {
+      next.y = runwayTop;
+      this.jetplane.pitch = 0;
+      this.jetplane.roll = 0;
+      this.jetplane.group.position.copy(next);
+    } else if (next.y < this.island.getWaterHeightAt(next.x, next.z, this.elapsedTime) + 0.7 ||
+      flightBlocked(this.island.colliders, previous, next)) {
+      // An impact returns the aircraft to the runway; never float on water or
+      // teleport onto the roof of a floating island after clipping its side.
+      this.jetplane.group.position.set(47, 3.2, 16);
+      this.jetplane.speed = 0;
+      this.jetplane.velocity.set(0, 0, 0);
+      this.jetplane.pitch = 0;
+      this.jetplane.roll = 0;
+      this.jetplane.yaw = Math.PI;
+      this.jetplane.group.rotation.set(0, Math.PI, 0);
+    } else {
+      this.jetplane.group.position.copy(next);
     }
 
-    if (this.jetplane.group.position.y < minAlt) {
-      this.jetplane.group.position.y = minAlt;
-      this.jetplane.pitch = Math.min(0, this.jetplane.pitch);
-    }
-
-    // Clamp world bounds
     this.jetplane.group.position.x = THREE.MathUtils.clamp(this.jetplane.group.position.x, -360, 360);
     this.jetplane.group.position.z = THREE.MathUtils.clamp(this.jetplane.group.position.z, -360, 360);
-    this.jetplane.group.position.y = THREE.MathUtils.clamp(this.jetplane.group.position.y, 1.5, 160);
+    this.jetplane.group.position.y = Math.min(this.jetplane.group.position.y, 160);
 
     this.playerPos.copy(this.jetplane.group.position);
     this.player.updateAnimation(dt, 'jetplane');

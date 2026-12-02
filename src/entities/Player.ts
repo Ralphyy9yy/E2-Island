@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { VoxelGrid } from '../voxel/VoxelBuilder';
+import { createCharacter } from './CharacterModel';
 
 export type PlayerPose = 'idle' | 'run' | 'jump' | 'bike' | 'boat' | 'jetplane';
 
@@ -15,6 +15,8 @@ export class Player {
   private rightLeg!: THREE.Group;
 
   private animTime = 0;
+  private elbows: THREE.Group[] = [];
+  private knees: THREE.Group[] = [];
 
   constructor() {
     this.group.add(this.bodyPivot);
@@ -22,98 +24,12 @@ export class Player {
   }
 
   private buildCharacter(): void {
-    const s = 0.095; // voxel size -> ~1.7m tall character
-
-    const skin = '#d99b66';
-    const eye = '#18181b';
-    const hair = '#1c1917';
-    const tealStreak = '#14b8a6';
-    const teal = '#14b8a6';
-    const white = '#f8fafc';
-    const bagYellow = '#facc15';
-    const bagStrap = '#eab308';
-    const pants = '#27272a';
-    const shoeRed = '#ef4444';
-
-    // 1. HEAD (6x6x6) + spiky curly hair + teal streak on front-left (+X, +Z)
-    const headGrid = new VoxelGrid();
-    headGrid.box(0, 0, 0, 5, 5, 5, skin);
-    // Expressive dark voxel eyes on +Z face
-    headGrid.set(1, 2, 5, eye);
-    headGrid.set(4, 2, 5, eye);
-    // Hair cap & back/sides
-    headGrid.box(0, 5, 0, 5, 6, 5, hair);
-    headGrid.box(-1, 3, -1, 6, 5, 3, hair);
-    // Spiky curls on top
-    headGrid.set(0, 7, 1, hair);
-    headGrid.set(2, 7, 3, hair);
-    headGrid.set(4, 7, 2, hair);
-    headGrid.set(5, 7, 4, hair);
-    headGrid.set(1, 6, 5, hair);
-    // Distinct bright teal streak on front-left side + teal tips at the back of the hair
-    headGrid.box(4, 4, 5, 5, 6, 6, tealStreak);
-    headGrid.set(5, 3, 5, tealStreak);
-    headGrid.box(0, 2, -1, 5, 3, -1, tealStreak);
-
-    this.head = headGrid.build({ voxelSize: s, centerX: true, centerZ: true, colorVariation: 0.03 });
-    this.head.position.set(0, 1.18, 0);
-    this.bodyPivot.add(this.head);
-
-    // 2. TORSO: Cropped teal & white varsity jacket + white undershirt + yellow crossbody bag
-    const torsoGrid = new VoxelGrid();
-    // White undershirt at bottom
-    torsoGrid.box(0, 0, 0, 5, 1, 3, white);
-    // Cropped teal & white striped varsity jacket
-    torsoGrid.box(0, 2, 0, 5, 6, 3, teal);
-    torsoGrid.box(2, 2, 3, 3, 6, 3, white); // front white stripe/zipper
-    torsoGrid.box(0, 2, 0, 5, 2, 3, white); // bottom cropped trim
-    torsoGrid.box(1, 6, 0, 4, 6, 3, white); // collar trim
-
-    // Yellow crossbody messenger bag slung across chest & hip
-    // Strap diagonal on front & back
-    for (let i = 0; i <= 5; i++) {
-      torsoGrid.set(i, 6 - i, 4, bagStrap);
-      torsoGrid.set(i, 6 - i, -1, bagStrap);
-    }
-    // Yellow messenger pouch on hip
-    torsoGrid.box(-1, -1, 0, 0, 2, 3, bagYellow);
-
-    this.torso = torsoGrid.build({ voxelSize: s, centerX: true, centerZ: true, colorVariation: 0.03 });
-    this.torso.position.set(0, 0.56, 0);
-    this.bodyPivot.add(this.torso);
-
-    // 3. ARMS (pivot at shoulder)
-    const buildArm = (isLeft: boolean) => {
-      const armGrid = new VoxelGrid();
-      // Teal sleeve with white stripe & cuff + tan hand
-      armGrid.box(0, -4, 0, 1, 0, 1, teal);
-      armGrid.box(isLeft ? 1 : 0, -3, 0, isLeft ? 1 : 0, 0, 0, white);
-      armGrid.box(0, -3, 0, 1, -3, 1, white);
-      armGrid.box(0, -6, 0, 1, -5, 1, skin);
-      const arm = armGrid.build({ voxelSize: s, centerX: true, centerZ: true, colorVariation: 0.03 });
-      arm.position.set(isLeft ? 0.38 : -0.38, 1.1, 0);
-      return arm;
-    };
-    this.leftArm = buildArm(true);
-    this.rightArm = buildArm(false);
-    this.bodyPivot.add(this.leftArm, this.rightArm);
-
-    // 4. LEGS: Loose dark charcoal cargo pants + red-and-white high-top sneakers
-    const buildLeg = (isLeft: boolean) => {
-      const legGrid = new VoxelGrid();
-      // Loose cargo pants
-      legGrid.box(0, -4, 0, 2, 0, 2, pants);
-      // Red-and-white high-top sneakers
-      legGrid.box(0, -6, 0, 2, -5, 3, shoeRed);
-      legGrid.box(0, -6, 0, 2, -6, 3, white); // white sole
-      legGrid.set(1, -5, 3, white); // white toe cap
-      const leg = legGrid.build({ voxelSize: s, centerX: true, centerZ: true, colorVariation: 0.03 });
-      leg.position.set(isLeft ? 0.16 : -0.16, 0.58, 0);
-      return leg;
-    };
-    this.leftLeg = buildLeg(true);
-    this.rightLeg = buildLeg(false);
-    this.bodyPivot.add(this.leftLeg, this.rightLeg);
+    const model = createCharacter();
+    this.head = model.head; this.torso = model.torso;
+    this.leftArm = model.leftArm; this.rightArm = model.rightArm;
+    this.leftLeg = model.leftLeg; this.rightLeg = model.rightLeg;
+    this.elbows = model.elbows; this.knees = model.knees;
+    this.bodyPivot.add(this.head, this.torso, this.leftArm, this.rightArm, this.leftLeg, this.rightLeg);
   }
 
   updateAnimation(dt: number, pose: PlayerPose, speedRatio = 0): void {
@@ -123,6 +39,11 @@ export class Player {
     this.bodyPivot.position.y = 0;
     this.bodyPivot.rotation.set(0, 0, 0);
     this.head.rotation.set(0, 0, 0);
+    const mounted = pose === 'bike' || pose === 'boat' || pose === 'jetplane';
+    this.elbows.forEach(elbow => elbow.rotation.x = mounted ? -0.7 : pose === 'run' ? -0.9 : -0.12);
+    this.knees.forEach((knee, i) => knee.rotation.x = mounted ? 1.25 : pose === 'jump' ? 1.4 : pose === 'run' ? Math.max(0, Math.sin(this.animTime + i * Math.PI)) * 1.35 : 0.06);
+    this.leftArm.rotation.z = mounted ? -0.12 : -0.07;
+    this.rightArm.rotation.z = mounted ? 0.12 : 0.07;
 
     if (pose === 'idle') {
       const bob = Math.sin(this.animTime) * 0.025;
@@ -146,11 +67,12 @@ export class Player {
       this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, -0.35, 0.2);
     } else if (pose === 'bike') {
       this.bodyPivot.position.y = -0.15;
-      this.bodyPivot.rotation.x = 0.28;
+      this.bodyPivot.rotation.x = 0.36;
+      this.head.rotation.x = -0.2;
       this.leftArm.rotation.x = -1.05;
       this.rightArm.rotation.x = -1.05;
-      this.leftLeg.rotation.x = -0.85;
-      this.rightLeg.rotation.x = -0.85;
+      this.leftLeg.rotation.x = -1.15;
+      this.rightLeg.rotation.x = -1.15;
     } else if (pose === 'boat') {
       this.bodyPivot.position.y = -0.12;
       this.leftArm.rotation.x = -0.9;
