@@ -85,6 +85,15 @@ const result = await build({
       assert.equal(flightBlocked(island.colliders, {x:-40,y:8,z:-20}, {x:10,y:8,z:-20}), true, 'swept jet catches building at speed');
       assert.equal(flightBlocked(island.colliders, {x:100,y:90,z:100}, {x:130,y:90,z:130}), false, 'open sky navigable');
       const player = new Player();
+      let characterMeshes=0;
+      player.group.traverse(node=>{
+        if(!node.isMesh)return;
+        characterMeshes++;
+        assert.ok(node.material.vertexColors, 'character keeps voxel surface colors');
+        const positions=node.geometry.attributes.position.array;
+        assert.ok(Array.from(positions).every(v=>Math.abs(v/0.025-Math.round(v/0.025))<0.0001), 'all character parts use the same fine voxel grid');
+      });
+      assert.ok(characterMeshes<=12, 'character details remain merged for mobile rendering');
       for (const pose of ['idle', 'run', 'jump', 'bike', 'boat', 'jetplane']) player.updateAnimation(1/60, pose, 1);
       for (const model of [player, new VoxelBike(), new VoxelBoat(), new VoxelJetplane()]) {
         model.group.updateMatrixWorld(true);
