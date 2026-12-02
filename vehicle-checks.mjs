@@ -41,6 +41,29 @@ const result = await build({
         assert.equal(engine.bike.speed, 0, 'bike stops at water boundary');
         engine.keys.clear();
       }
+      engine.sound.init=()=>{};
+      engine.jetplane.group.position.set(200,50,200);engine.jetplane.yaw=0;engine.jetplane.speed=28;
+      engine.switchMode('jetplane');engine.switchMode('walk');
+      assert.equal(engine.gliding,true,'airborne plane exit automatically deploys glider');
+      const exitAltitude=engine.playerPos.y;
+      for(let i=0;i<60;i++){engine.world.step();engine.updateWalk(1/60);}
+      assert.ok(engine.playerPos.y<exitAltitude-2,'glider descends rather than hovering');
+      assert.ok(engine.player.wings.visible,'wings are visible during glide');
+      engine.keys.add('Space');
+      const flareAltitude=engine.playerPos.y;
+      for(let i=0;i<60;i++){engine.world.step();engine.updateWalk(1/60);}
+      assert.ok(engine.playerPos.y<flareAltitude-2,'flaring cannot gain altitude');
+      engine.keys.clear();
+      engine.playerPos.set(-48,43,-49);engine.playerYaw=0;
+      engine.playerBody.setTranslation({x:-48,y:43,z:-49},true);
+      engine.playerBody.setNextKinematicTranslation({x:-48,y:43,z:-49});
+      engine.verticalVel=-3;engine.glideSpeed=12;
+      for(let i=0;i<90;i++){engine.world.step();engine.updateWalk(1/60);}
+      assert.equal(engine.gliding,false,'gliding lands on floating island');
+      assert.equal(engine.player.wings.visible,false,'wings fold on landing');
+      engine.jetplane.group.position.set(47,3.2,16);engine.jetplane.speed=0;
+      engine.switchMode('jetplane');engine.switchMode('walk');
+      assert.equal(engine.gliding,false,'grounded plane exit stays on foot');
       engine.world.free();
       engine.setTouchMove(0.5, -0.25);
       assert.equal(engine.getInputAxes().forward, 0.5, 'analog mobile throttle');
@@ -101,7 +124,7 @@ const result = await build({
         assert.ok(roundedNormals>0, 'surface shading blends across voxel corners');
       });
       assert.ok(characterMeshes<=12, 'character details remain merged for mobile rendering');
-      for (const pose of ['idle', 'run', 'jump', 'bike', 'boat', 'jetplane']) player.updateAnimation(1/60, pose, 1);
+      for (const pose of ['idle', 'run', 'jump', 'glide', 'bike', 'boat', 'jetplane']) player.updateAnimation(1/60, pose, 1);
       for (const model of [player, new VoxelBike(), new VoxelBoat(), new VoxelJetplane()]) {
         model.group.updateMatrixWorld(true);
         let vertices = 0;

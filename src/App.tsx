@@ -5,6 +5,7 @@ import { Minimap } from './Minimap';
 
 const INITIAL_HUD: HudState = {
   mode: 'walk',
+  gliding: false,
   biome: 'Main Street',
   speedKmh: 0,
   altitude: 3,
@@ -162,8 +163,9 @@ export default function App() {
             <div style={{ fontWeight: 800, marginBottom: 4, color: '#99f6e4' }}>
               CONTROLS
             </div>
-            <div className="touch-help">Use the left stick to move or steer. Hold Jump / Boost or Sprint / Brake on the right. Tap Ride near a vehicle. Swipe the scene to look; pinch to zoom.</div>
+            <div className="touch-help">Use the left stick to move or steer. Exit an airborne plane to deploy glider wings. While gliding, steer with the stick, hold Flare to slow down or Dive to descend faster. Swipe to look; pinch to zoom.</div>
             <div className="keyboard-help">
+            <div>Exit an airborne plane to glide. A/D steer, W dive, S slow, Space flare.</div>
             <div>
               <span className="kbd">W A S D</span> Move / Steer / Pitch
             </div>
@@ -215,6 +217,7 @@ export default function App() {
       )}
 
       {/* BOTTOM-CENTER: Contextual vehicle interaction */}
+      {hud.gliding && <div className="glide-status" role="status">Glider wings deployed — steer toward a landing spot</div>}
       <div
         className="vehicle-prompt"
         style={{

@@ -12,6 +12,7 @@ export type BiomeName = 'Main Street' | 'E2 Island' | 'Ocean' | 'Sky' | 'Retro A
 
 export interface HudState {
   mode: GameMode;
+  gliding: boolean;
   biome: BiomeName;
   speedKmh: number;
   altitude: number;
@@ -44,6 +45,8 @@ export class GameEngine {
   readonly sound = new SoundEngine();
 
   private mode: GameMode = 'walk';
+  private gliding=false;
+  private glideSpeed=18;
   private lastBikeGround = new THREE.Vector3(5.5, 2.15, 26);
   private playerPos = new THREE.Vector3(0, 3.6, 62);
   private playerYaw = Math.PI; // facing -Z across Stone Bridge toward E2 WORLD Arch & Citadel
@@ -350,6 +353,7 @@ export class GameEngine {
 
   respawnMainStreet(): void {
     this.switchMode('walk');
+    this.gliding=false;
     this.playerPos.set(0, 3.6, 62);
     this.playerYaw = Math.PI;
     this.camYaw = 0;
@@ -368,7 +372,7 @@ export class GameEngine {
   }
 
   private findNearbyVehicle(): BaseVehicle | null {
-    if (this.mode !== 'walk') return null;
+    if (this.mode !== 'walk' || this.gliding) return null;
     let best: BaseVehicle | null = null;
     let bestDist = 4.8;
     for (const v of this.getVehicles()) {
@@ -395,6 +399,8 @@ export class GameEngine {
   switchMode(target: GameMode): void {
     if (target === this.mode) return;
     this.sound.init();
+    const leavingPlane=this.mode==='jetplane' && target==='walk';
+    this.gliding=false;
 
     // Detach player from previous vehicle if mounted
     if (this.mode !== 'walk') {
@@ -410,6 +416,16 @@ export class GameEngine {
         z: this.playerPos.z,
       });
       this.verticalVel = 0;
+      if(leavingPlane) {
+        const ground=supportHeight(this.island.colliders,exitPos.x,exitPos.z,exitPos.y) ?? this.island.getWaterHeightAt(exitPos.x,exitPos.z,this.elapsedTime);
+        if(exitPos.y-ground>5) {
+          this.gliding=true;
+          this.glideSpeed=THREE.MathUtils.clamp(this.jetplane.speed*0.65,12,28);
+          this.verticalVel=-3;
+          this.playerYaw=this.jetplane.yaw;
+          this.playerBody.setTranslation({x:exitPos.x,y:exitPos.y,z:exitPos.z},true);
+        }
+      }
     }
 
     this.mode = target;
@@ -442,7 +458,9 @@ export class GameEngine {
   }
 
   private updateWalk(dt: number): number {
+    if(this.gliding)return this.updateGlide(dt);
     this.charController.enableAutostep(0.55, 0.25, true);
+    this.charController.enableSnapToGround(0.35);
     const { forward, turn, shift, space } = this.getInputAxes();
     const moveSpeed = shift ? 13.5 : 8.2;
 
@@ -506,6 +524,36 @@ export class GameEngine {
     this.player.updateAnimation(dt, pose, isMoving ? (shift ? 1.0 : 0.6) : 0);
 
     return isMoving ? moveSpeed : 0;
+  }
+
+  private updateGlide(dt:number):number {
+    const {forward,turn,space,shift}=this.getInputAxes();
+    this.charController.disableAutostep();this.charController.disableSnapToGround();
+    const targetSpeed=space?10:shift?28:18+forward*6;
+    this.glideSpeed=THREE.MathUtils.lerp(this.glideSpeed,targetSpeed,1-Math.exp(-2*dt));
+    // A flare slows descent, but never creates lift or infinite hovering.
+    const sink=space?2.5:shift?11:4.5+forward*2.5;
+    this.verticalVel=THREE.MathUtils.lerp(this.verticalVel,-sink,1-Math.exp(-3*dt));
+    this.playerYaw+=turn*1.15*dt;
+    const current=this.playerBody.translation();
+    const desired={
+      x:THREE.MathUtils.clamp(current.x+Math.sin(this.playerYaw)*this.glideSpeed*dt,-350,350)-current.x,
+      y:this.verticalVel*dt,
+      z:THREE.MathUtils.clamp(current.z+Math.cos(this.playerYaw)*this.glideSpeed*dt,-350,350)-current.z,
+    };
+    this.charController.computeColliderMovement(this.playerCollider,desired);
+    const movement=this.charController.computedMovement();
+    const next={x:current.x+movement.x,y:current.y+movement.y,z:current.z+movement.z};
+    const water=this.island.getWaterHeightAt(next.x,next.z,this.elapsedTime);
+    const landed=this.charController.computedGrounded()||next.y<water+0.95;
+    if(next.y<water+0.95)next.y=water+0.95;
+    this.playerBody.setNextKinematicTranslation(next);
+    this.playerPos.set(next.x,next.y,next.z);
+    this.player.group.position.set(next.x,next.y-0.85,next.z);
+    this.player.group.rotation.y=this.playerYaw;
+    this.player.updateAnimation(dt,landed?'idle':'glide');
+    if(landed) {this.gliding=false;this.verticalVel=0;this.isGrounded=true;}
+    return Math.hypot(movement.x,movement.y,movement.z)/Math.max(dt,0.001);
   }
 
   private updateBike(dt: number): number {
@@ -683,9 +731,9 @@ export class GameEngine {
     const dist = this.camDistance + speedPullback;
 
     // Gentle auto-follow behind vehicle when not dragging
-    if (!this.isDragging && this.mode !== 'walk') {
+    if (!this.isDragging && (this.mode !== 'walk' || this.gliding)) {
       const vehicleYaw =
-        this.mode === 'jetplane'
+        this.gliding ? this.playerYaw : this.mode === 'jetplane'
           ? this.jetplane.yaw
           : this.getVehicleByType(this.mode).group.rotation.y;
       const behindYaw = vehicleYaw + Math.PI;
@@ -791,6 +839,7 @@ export class GameEngine {
 
       this.onHudUpdate({
         mode: this.mode,
+        gliding: this.gliding,
         biome: this.detectBiome(),
         speedKmh: Math.round(speed * 3.6),
         altitude: Math.max(0, Math.round(this.playerPos.y)),

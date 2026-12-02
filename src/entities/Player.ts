@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { createCharacter } from './CharacterModel';
+import { createGliderWings } from './GliderWings';
 
-export type PlayerPose = 'idle' | 'run' | 'jump' | 'bike' | 'boat' | 'jetplane';
+export type PlayerPose = 'idle' | 'run' | 'jump' | 'glide' | 'bike' | 'boat' | 'jetplane';
 
 export class Player {
   readonly group = new THREE.Group();
@@ -15,12 +16,14 @@ export class Player {
   private rightLeg!: THREE.Group;
 
   private animTime = 0;
+  private wings = createGliderWings();
   private elbows: THREE.Group[] = [];
   private knees: THREE.Group[] = [];
 
   constructor() {
     this.group.add(this.bodyPivot);
     this.buildCharacter();
+    this.bodyPivot.add(this.wings);
   }
 
   private buildCharacter(): void {
@@ -40,13 +43,22 @@ export class Player {
     this.bodyPivot.rotation.set(0, 0, 0);
     this.head.rotation.set(0, 0, 0);
     const blend = 1 - Math.exp(-12 * dt);
+    this.wings.visible=pose==='glide';
+    this.wings.scale.x=THREE.MathUtils.lerp(this.wings.scale.x,pose==='glide'?1:0.02,blend);
     const mounted = pose === 'bike' || pose === 'boat' || pose === 'jetplane';
     this.elbows.forEach(elbow => elbow.rotation.x = THREE.MathUtils.lerp(elbow.rotation.x, mounted ? -0.7 : pose === 'run' ? -0.9 : -0.12, blend));
     this.knees.forEach((knee, i) => knee.rotation.x = THREE.MathUtils.lerp(knee.rotation.x, mounted ? 1.25 : pose === 'jump' ? 1.4 : pose === 'run' ? Math.max(0, Math.sin(this.animTime + i * Math.PI)) * 1.35 : 0.06, blend));
     this.leftArm.rotation.z = mounted ? -0.12 : -0.07;
     this.rightArm.rotation.z = mounted ? 0.12 : 0.07;
 
-    if (pose === 'idle') {
+    if (pose === 'glide') {
+      this.bodyPivot.rotation.x=0.95;
+      this.head.rotation.x=-0.75;
+      this.leftArm.rotation.x=this.rightArm.rotation.x=-0.25;
+      this.leftArm.rotation.z=-0.75;this.rightArm.rotation.z=0.75;
+      this.leftLeg.rotation.x=0.12;this.rightLeg.rotation.x=0.20;
+      this.knees.forEach(knee=>knee.rotation.x=THREE.MathUtils.lerp(knee.rotation.x,0.2,blend));
+    } else if (pose === 'idle') {
       const bob = Math.sin(this.animTime) * 0.008;
       this.bodyPivot.position.y = bob;
       this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, Math.sin(this.animTime) * 0.05, blend);
