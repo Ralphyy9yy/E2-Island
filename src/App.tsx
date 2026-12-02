@@ -67,7 +67,7 @@ export default function App() {
             <div><dt>Actions</dt><dd>Tap Fly; hold others</dd></div>
             <div><dt>Enter / exit</dt><dd>Ride / Exit</dd></div>
           </dl>
-          {hud.mode==='bike' && <p className="control-tip">Space / Fly toggles sustained flight. Q / Up climbs; Shift / Down descends. Land switches flight off. Ride straight onto water to float.</p>}
+          {hud.mode==='bike' && <p className="control-tip">Space / Fly toggles sustained flight. Q / Up climbs; Shift / Down descends. Land switches flight off. Ride straight onto water to float. Press E / Exit in the air to jump off and deploy glider wings.</p>}
           {hud.mode==='jetplane' && <p className="control-tip">Exit high above the ground to deploy glider wings.</p>}
           {hud.gliding && <p className="control-tip">Steer toward land. Flare slows descent; Dive descends faster.</p>}
         </section>}

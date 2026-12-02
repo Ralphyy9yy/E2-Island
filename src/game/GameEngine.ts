@@ -413,6 +413,7 @@ export class GameEngine {
     if (target === this.mode) return;
     this.sound.init();
     const leavingPlane=this.mode==='jetplane' && target==='walk';
+    const leavingBike=this.mode==='bike' && target==='walk';
     this.gliding=false;
 
     // Detach player from previous vehicle if mounted
@@ -429,13 +430,13 @@ export class GameEngine {
         z: this.playerPos.z,
       });
       this.verticalVel = 0;
-      if(leavingPlane) {
+      if(leavingPlane || leavingBike) {
         const ground=supportHeight(this.island.colliders,exitPos.x,exitPos.z,exitPos.y) ?? this.island.getWaterHeightAt(exitPos.x,exitPos.z,this.elapsedTime);
-        if(exitPos.y-ground>5) {
+        if(exitPos.y-ground>(leavingBike?2:5)) {
           this.gliding=true;
-          this.glideSpeed=THREE.MathUtils.clamp(this.jetplane.speed*0.65,12,28);
+          this.glideSpeed=THREE.MathUtils.clamp(Math.abs(prevVehicle.speed)*0.65,12,28);
           this.verticalVel=-3;
-          this.playerYaw=this.jetplane.yaw;
+          this.playerYaw=leavingPlane?this.jetplane.yaw:prevVehicle.group.rotation.y+(prevVehicle.speed<0?Math.PI:0);
           this.playerBody.setTranslation({x:exitPos.x,y:exitPos.y,z:exitPos.z},true);
         }
       }

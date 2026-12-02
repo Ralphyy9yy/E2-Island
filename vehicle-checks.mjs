@@ -112,6 +112,22 @@ const result = await build({
       engine.jetplane.group.position.set(47,3.2,16);engine.jetplane.speed=0;
       engine.switchMode('jetplane');engine.switchMode('walk');
       assert.equal(engine.gliding,false,'grounded plane exit stays on foot');
+      engine.bike.group.position.set(200,18,200);engine.bike.group.rotation.y=Math.PI/2;engine.bike.speed=25;
+      engine.switchMode('bike');engine.bikeFlying=true;engine.interact();
+      assert.equal(engine.mode,'walk','Exit jumps off the flying motorcycle');
+      assert.equal(engine.gliding,true,'airborne motorcycle exit deploys wings');
+      assert.ok(Math.abs(engine.playerYaw-Math.PI/2)<0.001,'glide follows motorcycle heading');
+      const bikeExitAltitude=engine.playerPos.y,bikeExitX=engine.playerPos.x;
+      for(let i=0;i<60;i++){engine.world.step();engine.updateWalk(1/60);}
+      assert.ok(engine.player.wings.visible,'motorcycle exit shows glider wings');
+      assert.ok(engine.playerPos.y<bikeExitAltitude-2,'motorcycle glide descends');
+      assert.ok(engine.playerPos.x>bikeExitX+8,'motorcycle glide carries player forward');
+      engine.bike.group.position.set(5.5,2.16,26);engine.bike.speed=0;
+      engine.switchMode('bike');engine.interact();
+      assert.equal(engine.gliding,false,'grounded motorcycle exit does not deploy wings');
+      engine.bike.group.position.set(200,0.32,200);
+      engine.switchMode('bike');engine.interact();
+      assert.equal(engine.gliding,false,'floating motorcycle exit does not deploy wings');
       engine.world.free();
       engine.setTouchMove(0.5, -0.25);
       assert.equal(engine.getInputAxes().forward, 0.5, 'analog mobile throttle');
