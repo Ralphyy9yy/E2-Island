@@ -6,10 +6,42 @@ const result = await build({
       import assert from 'node:assert/strict';
       import { E2Island } from './src/world/E2Island.ts';
       import { waterHeight } from './src/world/Ocean.ts';
+      import RAPIER from '@dimforge/rapier3d-compat';
+      import * as THREE from 'three';
+      import { GameEngine } from './src/game/GameEngine.ts';
       import { supportHeight, hullIsClear, flightBlocked } from './src/game/VehicleSurfaces.ts';
       import { Player } from './src/entities/Player.ts';
       import { VoxelBike, VoxelBoat, VoxelJetplane } from './src/entities/Vehicles.ts';
       const island = new E2Island();
+      await RAPIER.init();
+      const engine = new GameEngine({}, () => {});
+      engine.scene = new THREE.Scene();
+      engine.setupPhysics();
+      engine.setupEntities();
+      // Exercise the real bike controller at all four formerly trapping lips.
+      for (const [x,z,yaw,axis,sign] of [
+        [74,38,-Math.PI/2,'x',1], [-74,38,Math.PI/2,'x',-1],
+        [-40,64,Math.PI,'z',1], [-40,-68,0,'z',-1],
+      ]) {
+        engine.bike.group.position.set(x,1.26,z);
+        engine.bike.group.rotation.y = yaw;
+        engine.bike.speed = 0;
+        engine.lastBikeGround.copy(engine.bike.group.position);
+        engine.playerBody.setTranslation({x,y:2.11,z}, true);
+        engine.playerBody.setNextKinematicTranslation({x,y:2.11,z});
+        engine.keys.add('KeyW');
+        for (let i=0; i<75; i++) { engine.world.step(); engine.updateBike(1/60); }
+        assert.ok(engine.bike.group.position[axis] * sign < (axis === 'x' ? 67 : sign > 0 ? 57 : 61), 'bike returns from beach onto plateau: ' + JSON.stringify({start:[x,z], end:engine.bike.group.position}));
+        assert.ok(engine.bike.group.position.y > 1.95, 'tires reach grass height: ' + JSON.stringify({start:[x,z], end:engine.bike.group.position}));
+        engine.keys.clear();
+        engine.keys.add('KeyS');
+        for (let i=0; i<360; i++) { engine.world.step(); engine.updateBike(1/60); }
+        assert.ok(engine.bike.group.position[axis] * sign > (axis === 'x' ? 72 : sign > 0 ? 62 : 66), 'bike can reverse back down to beach');
+        assert.notEqual(supportHeight(engine.island.colliders, engine.bike.group.position.x, engine.bike.group.position.z), null, 'shoreline guard still stops reverse travel into water');
+        assert.equal(engine.bike.speed, 0, 'bike stops at water boundary');
+        engine.keys.clear();
+      }
+      engine.world.free();
       for (const [x,z,t] of [[0,0,0], [24,80,10], [-150,90,123], [350,-350,9999]]) {
         const h = waterHeight(x,z,t);
         assert.ok(Number.isFinite(h) && Math.abs(h) <= 0.356, 'bounded ocean swells');
@@ -63,4 +95,10 @@ const result = await build({
   format: 'esm',
   write: false,
 });
-await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));
+try {
+  await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
+

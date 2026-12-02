@@ -376,6 +376,7 @@ export class GameEngine {
   }
 
   private updateWalk(dt: number): number {
+    this.charController.enableAutostep(0.55, 0.25, true);
     const { forward, turn, shift, space } = this.getInputAxes();
     const moveSpeed = shift ? 13.5 : 8.2;
 
@@ -442,6 +443,7 @@ export class GameEngine {
   }
 
   private updateBike(dt: number): number {
+    this.charController.enableAutostep(0.55, 0.25, true);
     const { forward, turn, shift, space } = this.getInputAxes();
     this.bike.update(
       dt,
@@ -455,6 +457,20 @@ export class GameEngine {
       this.bike.group.rotation.y
     );
 
+    // Resolve small terrain rises ahead of the tire before the horizontal
+    // sweep. Otherwise a capsule pressed into a stair seam loses all forward
+    // speed before Rapier's autostep can find its landing surface.
+    if (Math.abs(this.bike.speed) > 0.02) {
+      const lookAhead = Math.sign(this.bike.speed) * (0.45 + Math.abs(this.bike.speed) * dt);
+      const step = supportHeight(this.island.colliders,
+        this.bike.group.position.x + dir.x * lookAhead,
+        this.bike.group.position.z + dir.z * lookAhead,
+        this.bike.group.position.y + 0.55);
+      if (step !== null && step > this.bike.group.position.y) {
+        this.bike.group.position.y = step + 0.06;
+      }
+    }
+
     // Synchronize immediately: next-translation alone leaves collision queries
     // at the previous walking position when mounting a distant vehicle.
     this.playerBody.setTranslation({
@@ -462,6 +478,7 @@ export class GameEngine {
       y: this.bike.group.position.y + 0.85,
       z: this.bike.group.position.z,
     }, true);
+    this.world.propagateModifiedBodyPositionsToColliders();
     const desired = {
       x: dir.x * this.bike.speed * dt,
       y: -12 * dt,
@@ -487,6 +504,8 @@ export class GameEngine {
     }
     this.playerBody.setTranslation({ x: this.bike.group.position.x,
       y: this.bike.group.position.y + 0.85, z: this.bike.group.position.z }, true);
+    this.playerBody.setNextKinematicTranslation({ x: this.bike.group.position.x,
+      y: this.bike.group.position.y + 0.85, z: this.bike.group.position.z });
 
     // Damp speed if blocked by a building/wall
     const desiredHoriz = Math.hypot(desired.x, desired.z);

@@ -104,6 +104,32 @@ export class E2Island {
     this.group.add(grass);
     this.addCollider(-68, 1.2, -62, 68, 2.0, 58, 'ground');
 
+    // Three shallow grass terraces connect the beach to the plateau. The old
+    // 0.8m vertical lip exceeded the controller's 0.55m step allowance and
+    // trapped riders below it. Each visible terrace has a matching collider.
+    const terraceMaterial = new THREE.MeshStandardMaterial({ color: 0x65a34e, roughness: 0.9 });
+    for (let ring = 1; ring <= 3; ring++) {
+      const innerX = 68 + (ring - 1) * 1.25;
+      const innerZ = 60 + (ring - 1) * 1.25;
+      const outerX = innerX + 1.25;
+      const outerZ = innerZ + 1.25;
+      const top = 2 - ring * 0.2;
+      const strips = [
+        [-outerX, -outerZ - 2, -innerX, outerZ - 2],
+        [innerX, -outerZ - 2, outerX, outerZ - 2],
+        [-innerX, -outerZ - 2, innerX, -innerZ - 2],
+        [-innerX, innerZ - 2, innerX, outerZ - 2],
+      ];
+      for (const [minX, minZ, maxX, maxZ] of strips) {
+        const terrace = new THREE.Mesh(new THREE.BoxGeometry(maxX - minX, top - 1.2, maxZ - minZ), terraceMaterial);
+        terrace.position.set((minX + maxX) / 2, (top + 1.2) / 2, (minZ + maxZ) / 2);
+        terrace.receiveShadow = true;
+        terrace.castShadow = true;
+        this.group.add(terrace);
+        this.addCollider(minX, 1.2, minZ, maxX, top, maxZ, 'ground');
+      }
+    }
+
     // End at the bridge seam so both decks never draw on the same plane.
     const roadBase = new THREE.Mesh(
       new THREE.BoxGeometry(20, 0.12, 114),
@@ -784,4 +810,5 @@ export class E2Island {
     return waterHeight(x, z, elapsedTime);
   }
 }
+
 
