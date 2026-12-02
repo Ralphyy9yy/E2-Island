@@ -110,8 +110,14 @@ const result = await build({
       assert.ok(boat.speed < 10, 'boat brake applies water drag');
       const jet = new VoxelJetplane();
       jet.speed = 28;
-      for (let i=0; i<120; i++) jet.update(1/60, i/60, {forward:0, turn:0, boost:false, brake:true}, particles);
+      for (let i=0; i<240; i++) jet.update(1/60, i/60, {forward:0, turn:0, boost:false, brake:true}, particles);
       assert.ok(jet.speed < 1, 'jet can decelerate to stop for landing');
+      assert.ok(jet.gear.visible && jet.gear.scale.y > 0.95, 'landing gear extends at landing speed');
+      jet.group.position.y = 50;
+      jet.speed = 28;
+      for(let i=0;i<120;i++) jet.update(1/60,i/60,{forward:0,turn:0.5,boost:false,brake:false},particles);
+      assert.equal(jet.gear.visible, false, 'landing gear retracts in cruise');
+      assert.ok(Math.abs(jet.ailerons[0].rotation.x)>0.1, 'ailerons respond to steering');
       console.log('PASS: shoreline, bridge, dock, open-water, swept-flight collisions and all character/vehicle geometry.');
     `,
     resolveDir: process.cwd(),

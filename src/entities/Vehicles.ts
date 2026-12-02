@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createJetModel } from './JetModel';
 import { VoxelGrid, VoxelParticleSystem } from '../voxel/VoxelBuilder';
 
 export type VehicleType = 'bike' | 'boat' | 'jetplane';
@@ -264,7 +265,9 @@ export class VoxelBoat extends BaseVehicle {
 
 export class VoxelJetplane extends BaseVehicle {
   readonly type: VehicleType = 'jetplane';
-  readonly label = 'Twin-engine Jet';
+  readonly label = 'E2 Twin-engine Jet';
+  private gear!: THREE.Group;
+  private ailerons: THREE.Group[]=[];
 
 
   pitch = 0;
@@ -274,39 +277,14 @@ export class VoxelJetplane extends BaseVehicle {
   constructor() {
     super();
     this.buildMesh();
-    this.seatAnchor.position.set(0, -0.65, 0.85);
+    this.seatAnchor.position.set(0, -0.65, 0.95);
   }
 
   private buildMesh(): void {
-    const g = new VoxelGrid();
-    // A true twin-engine jet: elliptical fuselage, swept wings and tailplanes.
-    for (let z = -28; z <= 33; z++) {
-      const taper = Math.min(1, (34 - z) / 13, (z + 29) / 12);
-      const width = Math.max(1, Math.round(5 * taper));
-      for (let x = -width; x <= width; x++) for (let y = -3; y <= 5; y++) {
-        if ((x / width) ** 2 + ((y - 1) / 4.5) ** 2 <= 1.2)
-          g.set(x, y, z, y < 0 ? '#7d969f' : y < 2 ? '#3d7d92' : '#d8e3df');
-      }
-    }
-    for (let z = 1; z <= 14; z++) {
-      const width = Math.max(1, Math.round(3 * Math.sin((z / 16) * Math.PI)));
-      g.box(-width, 5, z, width, 7, z, '#456e7f');
-      if (z % 5 === 0) g.box(-width, 7, z, width, 7, z, '#a2b5b4');
-    }
-    for (const side of [-1, 1]) {
-      for (let x = 4; x <= 29; x++) {
-        const sweep = -Math.round(x * 0.45);
-        g.box(side * x, 0, sweep - 5, side * x, x > 26 ? 2 : 0, sweep + 5, x > 26 ? '#417c92' : '#d0dcd9');
-      }
-      for (let x = 3; x <= 12; x++) g.box(side * x, 2, -24 - Math.round(x / 3), side * x, 2, -20 - Math.round(x / 3), '#c5d5d5');
-      for (let z = -15; z <= -4; z++) for (let x = -3; x <= 3; x++) for (let y = -3; y <= 3; y++) {
-        if (x * x + y * y <= 10) g.set(side * 11 + x, y - 2, z, z === -15 ? '#343d44' : '#7f9aa2');
-      }
-      g.box(side * 11 - 1, -3, -16, side * 11 + 1, -1, -16, '#89cfe5', true);
-      g.set(side * 29, 2, -12, side < 0 ? '#e76955' : '#8bca97', true);
-    }
-    for (let y = 3; y <= 13; y++) g.box(0, y, -26, 0, y, -18 - Math.floor(y / 2), '#39758e');
-    this.visualPivot.add(g.build({ voxelSize: 0.12, colorVariation: 0.025, metalness: 0.3, roughness: 0.48 }));
+    const model=createJetModel();
+    this.visualPivot.add(model.group);
+    this.gear=model.gear;
+    this.ailerons=model.ailerons;
   }
 
   update(
@@ -318,7 +296,7 @@ export class VoxelJetplane extends BaseVehicle {
 
     // Throttle: Space = boost, Shift = decelerate
     const targetSpeed = input.boost ? 48 : input.brake ? 0 : 28;
-    this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, 2.2 * dt);
+    this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, 1 - Math.exp(-1.1 * dt));
 
     // W/S = pitch (negative X rotation pitches nose UP), A/D = yaw + bank roll
     this.pitch = THREE.MathUtils.clamp(this.pitch - input.forward * 1.4 * dt, -0.75, 0.75);
@@ -337,20 +315,17 @@ export class VoxelJetplane extends BaseVehicle {
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
     this.velocity.copy(forward).multiplyScalar(this.speed);
 
-    // Jet contrail & thruster particles
-    if (Math.random() < (input.boost ? 0.95 : 0.6)) {
-      const exhaust = new THREE.Vector3(0, 0.45, -2.3).applyQuaternion(this.group.quaternion);
-      particles.emit(
-        this.group.position.x + exhaust.x,
-        this.group.position.y + exhaust.y,
-        this.group.position.z + exhaust.z,
-        (Math.random() - 0.5) * 1.2,
-        (Math.random() - 0.5) * 1.2,
-        (Math.random() - 0.5) * 1.2,
-        input.boost ? 0x22d3ee : 0xf8fafc,
-        input.boost ? 0.48 : 0.32,
-        0.65
-      );
+    const deployment=this.speed < 20 || this.group.position.y < 7 ? 1 : 0.02;
+    this.gear.scale.y=THREE.MathUtils.lerp(this.gear.scale.y,deployment,1-Math.exp(-3*dt));
+    this.gear.visible=this.gear.scale.y>0.035;
+    this.ailerons.forEach((surface,index)=>surface.rotation.x=THREE.MathUtils.lerp(surface.rotation.x,input.turn*(index===0?0.25:-0.25),1-Math.exp(-6*dt)));
+    if(this.speed>12 && Math.random()<0.4) {
+      for(const side of [-0.94,0.94]) {
+        const exhaust=new THREE.Vector3(side,0.14,-3.2).applyQuaternion(this.group.quaternion);
+        const trail=this.velocity.clone().multiplyScalar(-0.12);
+        particles.emit(this.group.position.x+exhaust.x,this.group.position.y+exhaust.y,this.group.position.z+exhaust.z,
+          trail.x,trail.y,trail.z,0xd6e2ea,0.12,0.5);
+      }
     }
   }
 }

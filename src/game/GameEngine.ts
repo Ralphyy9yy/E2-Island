@@ -634,8 +634,8 @@ export class GameEngine {
     const next = previous.clone().addScaledVector(this.jetplane.velocity, dt);
     const runway = this.island.colliders.find(box => box.tag === 'runway');
     const runwayTop = runway ? runway.cy + runway.hy + 0.85 : 3;
-    const overRunway = runway && Math.abs(next.x - runway.cx) < runway.hx - 3.7 &&
-      Math.abs(next.z - runway.cz) < runway.hz - 3.7;
+    const overRunway = runway && Math.abs(next.x - runway.cx) < runway.hx - 3.9 &&
+      Math.abs(next.z - runway.cz) < runway.hz - 3.9;
     const gentleLanding = overRunway && this.jetplane.speed < 19 &&
       Math.abs(this.jetplane.pitch) < 0.2 && Math.abs(this.jetplane.roll) < 0.2 &&
       next.y <= runwayTop + 0.2 && previous.y >= runwayTop - 0.2;

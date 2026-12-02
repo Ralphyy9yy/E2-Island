@@ -28,10 +28,11 @@ export function flightBlocked(boxes: readonly StaticBoxCollider[], from: {x: num
   return boxes.some(b => {
     let entry = 0, exit = 1;
     for (const [axis, center, half, radius] of [
-      ['x', b.cx, b.hx, 3.7], ['y', b.cy, b.hy, 0.65], ['z', b.cz, b.hz, 3.7],
+      ['x', b.cx, b.hx, 3.9], ['y', b.cy, b.hy, 1.75], ['z', b.cz, b.hz, 3.9],
     ] as const) {
       const delta = to[axis] - from[axis];
-      const low = center - half - radius, high = center + half + radius;
+      // The fin extends above the fuselage; landing gear extends only 0.75m below it.
+      const low = center - half - radius, high = center + half + (axis === 'y' ? 0.75 : radius);
       if (Math.abs(delta) < 1e-8) {
         if (from[axis] <= low || from[axis] >= high) return false;
       } else {
