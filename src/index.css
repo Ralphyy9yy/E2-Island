@@ -45,34 +45,6 @@ body,
   transform: translateY(-1px);
 }
 
-.hotbar-slot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(15, 23, 42, 0.68);
-  color: #cbd5e1;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-
-.hotbar-slot:hover {
-  background: rgba(30, 41, 59, 0.9);
-  color: #ffffff;
-}
-
-.hotbar-slot.active {
-  background: linear-gradient(135deg, #14b8a6, #0ea5e9);
-  border-color: #99f6e4;
-  color: #ffffff;
-  box-shadow: 0 0 18px rgba(20, 184, 166, 0.55);
-  transform: translateY(-2px);
-}
-
 .kbd {
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;

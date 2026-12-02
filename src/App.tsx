@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { GameEngine, GameMode, HudState } from './game/GameEngine';
+import { GameEngine, HudState } from './game/GameEngine';
 
 const INITIAL_HUD: HudState = {
   mode: 'walk',
@@ -13,13 +13,6 @@ const INITIAL_HUD: HudState = {
   headingRad: Math.PI,
   muted: false,
 };
-
-const HOTBAR_ITEMS: { mode: GameMode; key: string; label: string; icon: string }[] = [
-  { mode: 'walk', key: '1', label: 'Walk', icon: '🏃' },
-  { mode: 'bike', key: '2', label: 'Bike', icon: '🏍️' },
-  { mode: 'boat', key: '3', label: 'Boat', icon: '🚤' },
-  { mode: 'jetplane', key: '4', label: 'Jetplane', icon: '✈️' },
-];
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -256,9 +249,6 @@ export default function App() {
               <span className="kbd">E</span> Enter / Exit Vehicle
             </div>
             <div>
-              <span className="kbd">1 - 4</span> Quick-Switch Mode
-            </div>
-            <div>
               <span className="kbd">Drag / Wheel</span> Orbit & Zoom
             </div>
           </div>
@@ -295,7 +285,7 @@ export default function App() {
         </div>
       )}
 
-      {/* BOTTOM-CENTER: Contextual [E] Prompt + Vehicle Hotbar */}
+      {/* BOTTOM-CENTER: Contextual vehicle interaction */}
       <div
         style={{
           position: 'absolute',
@@ -333,27 +323,7 @@ export default function App() {
           </div>
         )}
 
-        <div
-          className="hud-glass"
-          style={{
-            padding: 6,
-            borderRadius: 16,
-            display: 'flex',
-            gap: 8,
-          }}
-        >
-          {HOTBAR_ITEMS.map((item) => (
-            <button
-              key={item.mode}
-              className={`hotbar-slot ${hud.mode === item.mode ? 'active' : ''}`}
-              onClick={() => engineRef.current?.switchMode(item.mode)}
-            >
-              <span className="kbd">{item.key}</span>
-              <span>{item.icon}</span>
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
+
       </div>
     </div>
   );

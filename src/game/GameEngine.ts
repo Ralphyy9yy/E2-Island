@@ -244,11 +244,7 @@ export class GameEngine {
     const code = e.code;
     this.keys.add(code);
 
-    if (code === 'Digit1') this.switchMode('walk');
-    else if (code === 'Digit2') this.switchMode('bike');
-    else if (code === 'Digit3') this.switchMode('boat');
-    else if (code === 'Digit4') this.switchMode('jetplane');
-    else if (code === 'KeyE') this.toggleMountNearest();
+    if (code === 'KeyE' && !e.repeat) this.toggleMountNearest();
     else if (code === 'KeyR') this.respawnMainStreet();
   };
 
@@ -354,38 +350,6 @@ export class GameEngine {
 
     if (target !== 'walk') {
       const v = this.getVehicleByType(target);
-      // Quick-spawn positioning if vehicle is far away (> 14m)
-      const dist = v.group.position.distanceTo(this.playerPos);
-      if (dist > 14) {
-        if (target === 'bike') {
-          const ground = supportHeight(this.island.colliders, this.playerPos.x, this.playerPos.z, this.playerPos.y + 1);
-          if (ground === null) v.group.position.copy(this.lastBikeGround);
-          else v.group.position.set(this.playerPos.x, ground + 0.06, this.playerPos.z);
-          v.speed = 0;
-          v.group.rotation.set(0, this.playerYaw, 0);
-        } else if (target === 'boat') {
-          // If player is on land, spawn boat in ocean south of harbor or current pos if over water
-          const overLand = !hullIsClear(this.island.colliders, this.playerPos.x, this.playerPos.z, this.playerYaw);
-          if (overLand) {
-            v.group.position.set(24, 0.2, 80);
-            v.group.rotation.set(0, Math.PI, 0);
-          } else {
-            v.group.position.set(this.playerPos.x, 0.2, this.playerPos.z);
-            v.group.rotation.set(0, this.playerYaw, 0);
-          }
-        } else if (target === 'jetplane') {
-          v.group.position.set(
-            this.playerPos.x,
-            Math.max(18, this.playerPos.y + 12),
-            this.playerPos.z
-          );
-          this.jetplane.yaw = this.playerYaw;
-          this.jetplane.pitch = 0;
-          this.jetplane.roll = 0;
-          v.speed = 24;
-        }
-      }
-
       if (target === 'bike') this.lastBikeGround.copy(v.group.position);
 
       // Mount player inside vehicle seatAnchor
