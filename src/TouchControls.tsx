@@ -26,7 +26,7 @@ export function TouchControls({ engine, hud }: { engine: React.MutableRefObject<
     const scale = length < 0.12 ? 0 : (Math.min(length, 1) - 0.12) / (0.88 * Math.min(length, 1));
     engine.current?.setTouchMove(-y * scale, -x * scale);
   };
-  const hold = (action: 'Space' | 'ShiftLeft') => ({
+  const hold = (action: 'Space' | 'ShiftLeft' | 'KeyQ') => ({
     onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -53,11 +53,14 @@ export function TouchControls({ engine, hud }: { engine: React.MutableRefObject<
       <div className="touch-thumb" style={{ transform: `translate(${stick.x}px, ${stick.y}px)` }} />
     </div>
     <div className="touch-actions">
+      <div className="touch-action-row">
+      {hud.bikeFlying && <button className="touch-action" {...hold('KeyQ')}>Up</button>}
       {(hud.nearbyVehicle || hud.mode !== 'walk') && <button className="touch-action touch-enter"
         onClick={() => engine.current?.interact()}>{hud.mode === 'walk' ? 'Ride' : 'Exit'}</button>}
+      </div>
       <div className="touch-action-row">
-        <button className="touch-action" {...hold('ShiftLeft')}>{hud.gliding ? 'Dive' : hud.mode === 'walk' ? 'Sprint' : 'Brake'}</button>
-        <button className="touch-action touch-primary" {...hold('Space')}>{hud.gliding ? 'Flare' : hud.mode === 'walk' || hud.mode === 'bike' ? 'Jump' : 'Boost'}</button>
+        <button className="touch-action" {...hold('ShiftLeft')}>{hud.bikeFlying ? 'Down' : hud.gliding ? 'Dive' : hud.mode === 'walk' ? 'Sprint' : 'Brake'}</button>
+        {hud.mode==='bike' ? <button className="touch-action touch-primary" onClick={() => engine.current?.toggleBikeFlight()}>{hud.bikeFlying ? 'Land' : 'Fly'}</button> : <button className="touch-action touch-primary" {...hold('Space')}>{hud.gliding ? 'Flare' : hud.mode === 'walk' ? 'Jump' : 'Boost'}</button>}
       </div>
     </div>
     <div className="touch-camera-hint">Swipe the scene to look · Pinch to zoom</div>

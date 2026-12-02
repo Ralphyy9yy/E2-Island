@@ -4,7 +4,7 @@ import { TouchControls } from './TouchControls';
 import { Minimap } from './Minimap';
 
 const INITIAL_HUD: HudState = {
-  mode:'walk',gliding:false,biome:'Main Street',speedKmh:0,altitude:3,
+  mode:'walk',gliding:false,bikeFlying:false,biome:'Main Street',speedKmh:0,altitude:3,
   nearbyVehicle:null,nearArcade:false,playerX:0,playerZ:62,headingRad:Math.PI,muted:false,
 };
 
@@ -55,18 +55,19 @@ export default function App() {
           <div className="controls-heading"><strong>Controls</strong><span className="keyboard-help">H to close</span></div>
           <dl className="control-list keyboard-help">
             <div><dt>Move / steer</dt><dd>W A S D</dd></div>
-            <div><dt>Jump / boost</dt><dd>Space</dd></div>
-            <div><dt>Sprint / brake</dt><dd>Shift</dd></div>
+            <div><dt>{hud.mode==='bike'?'Fly / land':'Jump / boost'}</dt><dd>Space</dd></div>
+            <div><dt>{hud.bikeFlying?'Descend':'Sprint / brake'}</dt><dd>Shift</dd></div>
+            {hud.bikeFlying && <div><dt>Climb</dt><dd>Q</dd></div>}
             <div><dt>Enter / exit</dt><dd>E</dd></div>
             <div><dt>Look / zoom</dt><dd>Drag / wheel</dd></div>
           </dl>
           <dl className="control-list touch-help">
             <div><dt>Move / steer</dt><dd>Left stick</dd></div>
             <div><dt>Look / zoom</dt><dd>Swipe / pinch</dd></div>
-            <div><dt>Actions</dt><dd>Hold right buttons</dd></div>
+            <div><dt>Actions</dt><dd>Tap Fly; hold others</dd></div>
             <div><dt>Enter / exit</dt><dd>Ride / Exit</dd></div>
           </dl>
-          {hud.mode==='bike' && <p className="control-tip">Tap Jump for a bike jump. Hold it in the air for a short glide.</p>}
+          {hud.mode==='bike' && <p className="control-tip">Space / Fly toggles sustained flight. Q / Up climbs; Shift / Down descends. Land switches flight off. Ride straight onto water to float.</p>}
           {hud.mode==='jetplane' && <p className="control-tip">Exit high above the ground to deploy glider wings.</p>}
           {hud.gliding && <p className="control-tip">Steer toward land. Flare slows descent; Dive descends faster.</p>}
         </section>}
@@ -74,6 +75,7 @@ export default function App() {
     </div>
     <div className="world-notices" aria-live="polite">
       {hud.nearArcade && <div className="world-notice arcade-notice">E2 Retro Arcade</div>}
+      {hud.bikeFlying && <div className="world-notice">Bike flight: Up to climb, Down to descend</div>}
       {hud.gliding && <div className="world-notice">Wings deployed · steer toward land</div>}
     </div>
     {(hud.nearbyVehicle||hud.mode!=='walk') && <div className="vehicle-prompt hud-glass">

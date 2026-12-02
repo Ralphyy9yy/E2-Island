@@ -10,6 +10,7 @@ export interface VehicleInput {
   boost: boolean;
   brake: boolean;
   airborne?: boolean;
+  onWater?: boolean;
 }
 
 export abstract class BaseVehicle {
@@ -98,7 +99,7 @@ export class VoxelBike extends BaseVehicle {
     particles: VoxelParticleSystem
   ): void {
     const maxSpeed = input.boost ? 34 : 25;
-    const accel = input.airborne ? 4 : 32;
+    const accel = input.airborne ? 18 : 32;
     const drag = input.airborne ? 0.18 : 6.5;
 
     if (input.forward !== 0) {
@@ -121,7 +122,7 @@ export class VoxelBike extends BaseVehicle {
     this.visualPivot.rotation.z = THREE.MathUtils.lerp(this.visualPivot.rotation.z, targetLean, 1 - Math.exp(-9 * dt));
 
     // Emit twin thruster boost flames (cyan/orange) or tire dust cubes
-    if (Math.abs(this.speed) > 5 && Math.random() < 0.85) {
+    if ((input.boost || Math.abs(this.speed) > 5) && Math.random() < 0.85) {
       const rotY = this.group.rotation.y;
       if (input.boost) {
         for (const side of [-0.52, 0.52]) {
@@ -141,6 +142,10 @@ export class VoxelBike extends BaseVehicle {
             0.42
           );
         }
+      } else if (input.onWater) {
+        const wake=new THREE.Vector3(0,0,-1.3).applyAxisAngle(new THREE.Vector3(0,1,0),rotY);
+        particles.emit(this.group.position.x+wake.x,this.group.position.y-0.15,this.group.position.z+wake.z,
+          (Math.random()-0.5)*3,0.5+Math.random(),(Math.random()-0.5)*3,0xc5f5ff,0.22,0.45);
       } else if (!input.airborne) {
         const back = new THREE.Vector3(0, 0.2, -1.2).applyAxisAngle(
           new THREE.Vector3(0, 1, 0),

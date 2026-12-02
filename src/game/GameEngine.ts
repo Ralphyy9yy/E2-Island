@@ -13,6 +13,7 @@ export type BiomeName = 'Main Street' | 'E2 Island' | 'Ocean' | 'Sky' | 'Retro A
 export interface HudState {
   mode: GameMode;
   gliding: boolean;
+  bikeFlying: boolean;
   biome: BiomeName;
   speedKmh: number;
   altitude: number;
@@ -50,7 +51,9 @@ export class GameEngine {
   private bikeAirborne=false;
   private bikeVerticalVel=0;
   private bikeJumpHeld=false;
-  private bikeGlideRemaining=0;
+  private bikeFlying=false;
+  private bikeFlightRequested=false;
+  private bikeFlightHeight=0;
   private bikeSuspension=0;
   private lastBikeGround = new THREE.Vector3(5.5, 2.15, 26);
   private playerPos = new THREE.Vector3(0, 3.6, 62);
@@ -278,7 +281,11 @@ export class GameEngine {
     this.touchMove = { forward: THREE.MathUtils.clamp(forward, -1, 1), turn: THREE.MathUtils.clamp(turn, -1, 1) };
   }
 
-  setTouchAction(action: 'Space' | 'ShiftLeft', held: boolean): void {
+  toggleBikeFlight(): void {
+    if(this.mode==='bike')this.bikeFlightRequested=true;
+  }
+
+  setTouchAction(action: 'Space' | 'ShiftLeft' | 'KeyQ', held: boolean): void {
     if (held) { this.sound.init(); this.touchActions.add(action); }
     else this.touchActions.delete(action);
   }
@@ -359,7 +366,7 @@ export class GameEngine {
   respawnMainStreet(): void {
     this.switchMode('walk');
     this.gliding=false;
-    this.bikeAirborne=false;this.bikeVerticalVel=0;this.bikeJumpHeld=false;
+    this.bikeAirborne=false;this.bikeVerticalVel=0;this.bikeJumpHeld=false;this.bikeFlying=false;this.bikeFlightRequested=false;
     this.playerPos.set(0, 3.6, 62);
     this.playerYaw = Math.PI;
     this.camYaw = 0;
@@ -444,7 +451,7 @@ export class GameEngine {
         this.bikeAirborne=support===null || v.group.position.y-support>0.35;
         if(!this.bikeAirborne)this.lastBikeGround.copy(v.group.position);
         this.bikeVerticalVel=this.bikeAirborne?-2:0;
-        this.bikeGlideRemaining=0;
+        this.bikeFlying=false;this.bikeFlightRequested=false;
         this.bikeJumpHeld=this.getInputAxes().space;
       }
 
@@ -571,23 +578,30 @@ export class GameEngine {
 
   private updateBike(dt: number): number {
     const {forward,turn,shift,space}=this.getInputAxes();
-    const ground=supportHeight(this.island.colliders,this.bike.group.position.x,this.bike.group.position.z,this.bike.group.position.y+0.15);
-    const canJump=!this.bikeAirborne && ((ground!==null && Math.abs(this.bike.group.position.y-ground)<0.3) || this.charController.computedGrounded());
-    if(space && !this.bikeJumpHeld && canJump) {
-      this.bikeAirborne=true;this.bikeVerticalVel=9;
-      this.bikeGlideRemaining=0.9;this.sound.playJump();
+    if((space && !this.bikeJumpHeld) || this.bikeFlightRequested) {
+      this.bikeFlying=!this.bikeFlying;
+      this.bikeFlightRequested=false;
+      if(this.bikeFlying) {
+        this.bikeAirborne=true;
+        this.bikeFlightHeight=this.bike.group.position.y+5;
+        this.sound.playJump();
+      }
     }
     this.bikeJumpHeld=space;
-    const gliding=this.bikeAirborne && space && this.bikeVerticalVel<=0 && this.bikeGlideRemaining>0 && Math.abs(this.bike.speed)>4;
-    if(this.bikeAirborne) {
+    const ground=supportHeight(this.island.colliders,this.bike.group.position.x,this.bike.group.position.z,this.bike.group.position.y+0.15);
+    const onWater=ground===null && !this.bikeAirborne;
+    if(this.bikeFlying) {
+      const rise=this.keys.has('KeyQ') || this.touchActions.has('KeyQ');
+      this.bikeFlightHeight=THREE.MathUtils.clamp(this.bikeFlightHeight+((rise?1:0)-(shift?1:0))*9*dt,0.5,120);
+      this.bikeVerticalVel=THREE.MathUtils.clamp((this.bikeFlightHeight-this.bike.group.position.y)*3,-9,9);
+    } else if(this.bikeAirborne) this.bikeVerticalVel-=22*dt;
+    else this.bikeVerticalVel=-12;
+    if(this.bikeAirborne || onWater) {
       this.charController.disableAutostep();this.charController.disableSnapToGround();
-      this.bikeVerticalVel-= (gliding?5:22)*dt;
-      if(gliding) {this.bikeVerticalVel=Math.max(-3,this.bikeVerticalVel);this.bikeGlideRemaining=Math.max(0,this.bikeGlideRemaining-dt);}
     } else {
       this.charController.enableAutostep(0.55,0.25,true);this.charController.enableSnapToGround(0.35);
-      this.bikeVerticalVel=-12;
     }
-    this.bike.update(dt,this.elapsedTime,{forward,turn,boost:gliding,brake:shift,airborne:this.bikeAirborne},this.particles);
+    this.bike.update(dt,this.elapsedTime,{forward,turn,boost:this.bikeFlying,brake:shift && !this.bikeFlying,airborne:this.bikeAirborne,onWater},this.particles);
     const dir=new THREE.Vector3(0,0,1).applyAxisAngle(new THREE.Vector3(0,1,0),this.bike.group.rotation.y);
     if(!this.bikeAirborne && Math.abs(this.bike.speed)>0.02) {
       const lookAhead=Math.sign(this.bike.speed)*(0.45+Math.abs(this.bike.speed)*dt);
@@ -604,21 +618,25 @@ export class GameEngine {
     const yaw=this.bike.group.rotation.y;
     const tiresSupported=[-1.15,1.35].every(offset=>supportHeight(this.island.colliders,
       next.x+Math.sin(yaw)*offset,next.z+Math.cos(yaw)*offset,next.y+0.65)!==null);
-    if(this.bikeAirborne) {
-      this.bike.group.position.copy(next);
-      if(this.bikeVerticalVel>0 && corrected.y<desired.y*0.5)this.bikeVerticalVel=0;
-      if(this.bikeVerticalVel<=0 && this.charController.computedGrounded()) {
-        this.bikeSuspension=Math.min(0.15,Math.abs(this.bikeVerticalVel)*0.012);
-        this.bikeAirborne=false;this.bikeVerticalVel=0;this.bikeGlideRemaining=0;
-        if(tiresSupported)this.lastBikeGround.copy(next);
-      } else if(next.y<=this.island.getWaterHeightAt(next.x,next.z,this.elapsedTime)+0.2) {
-        // Water is a failed landing, never a drivable or floating surface.
-        this.bike.group.position.copy(this.lastBikeGround);
-        this.bike.speed=0;this.bikeAirborne=false;this.bikeVerticalVel=0;this.bikeGlideRemaining=0;
-      }
-    } else if(tiresSupported) {
-      this.bike.group.position.copy(next);this.lastBikeGround.copy(next);
-    } else {this.bike.speed=0;this.bike.group.position.copy(this.lastBikeGround);}
+    this.bike.group.position.copy(next);
+    const surface=this.island.getWaterHeightAt(next.x,next.z,this.elapsedTime)+0.32;
+    const nextGround=supportHeight(this.island.colliders,next.x,next.z,next.y+0.65);
+    if(nextGround===null && next.y<=surface) {
+      // Amphibious hover pads support the bike on waves without a shore teleport.
+      this.bike.group.position.y=surface;
+      this.bikeVerticalVel=0;
+      this.bikeAirborne=this.bikeFlying;
+    } else if(this.bikeAirborne && this.bikeVerticalVel<=0 && this.charController.computedGrounded()) {
+      this.bikeSuspension=Math.min(0.15,Math.abs(this.bikeVerticalVel)*0.012);
+      this.bikeAirborne=this.bikeFlying;this.bikeVerticalVel=0;
+      if(tiresSupported)this.lastBikeGround.copy(next);
+    } else if(!this.bikeAirborne) {
+      if(tiresSupported)this.lastBikeGround.copy(next);
+      else if(next.y>surface+0.15)this.bikeAirborne=true;
+    }
+    // Stop pushing a hover target through ceilings or the altitude limit.
+    if(this.bikeFlying && Math.abs(corrected.y-desired.y)>0.02)
+      this.bikeFlightHeight=this.bike.group.position.y;
     const bodyPosition={x:this.bike.group.position.x,y:this.bike.group.position.y+0.85,z:this.bike.group.position.z};
     this.playerBody.setTranslation(bodyPosition,true);this.playerBody.setNextKinematicTranslation(bodyPosition);
     const desiredHoriz=Math.hypot(desired.x,desired.z),actualHoriz=Math.hypot(corrected.x,corrected.z);
@@ -838,6 +856,7 @@ export class GameEngine {
       this.onHudUpdate({
         mode: this.mode,
         gliding: this.gliding,
+        bikeFlying: this.mode==='bike' && this.bikeFlying,
         biome: this.detectBiome(),
         speedKmh: Math.round(speed * 3.6),
         altitude: Math.max(0, Math.round(this.playerPos.y)),
