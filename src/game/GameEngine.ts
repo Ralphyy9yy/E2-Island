@@ -733,7 +733,7 @@ export class GameEngine {
     // Gentle auto-follow behind vehicle when not dragging
     if (!this.isDragging && (this.mode !== 'walk' || this.gliding)) {
       const vehicleYaw =
-        this.gliding ? this.playerYaw : this.mode === 'jetplane'
+        this.mode === 'walk' ? this.playerYaw : this.mode === 'jetplane'
           ? this.jetplane.yaw
           : this.getVehicleByType(this.mode).group.rotation.y;
       const behindYaw = vehicleYaw + Math.PI;
