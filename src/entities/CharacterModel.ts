@@ -1,82 +1,94 @@
 import * as THREE from 'three';
-import { VoxelGrid } from '../voxel/VoxelBuilder';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+/** Sculpted explorer, retaining the joint pivots used by Player animations. */
 export function createCharacter() {
-  const skin = '#c58a58', lightSkin = '#e4ac74', teal = '#217c79', cream = '#e7e3cc';
-  const mesh = (grid: VoxelGrid) => grid.build({ voxelSize: 0.05, colorVariation: 0.035, centerX: true, centerZ: true });
-  const headGrid = new VoxelGrid();
-  headGrid.box(0, 1, 0, 10, 10, 9, skin);
-  headGrid.box(1, 0, 2, 9, 9, 10, lightSkin);
-  for (const x of [2, 7]) {
-    headGrid.box(x, 5, 11, x + 1, 7, 11, '#fff5d9');
-    headGrid.box(x + 1, 5, 12, x + 1, 7, 12, '#2c2521');
-    headGrid.box(x - 1, 8, 11, x + 2, 8, 11, '#372a24');
-    headGrid.set(x + 1, 7, 13, '#fff9e5');
+  const materials = new Map<string, THREE.MeshStandardMaterial>();
+  const teal = '#247d79', trim = '#185b59', cream = '#eee6d1', skin = '#d59a65', hair = '#382b27', pants = '#403c43';
+  function add(parent: THREE.Group, geometry: THREE.BufferGeometry, color: string, x: number, y: number, z: number) {
+    if (!materials.has(color)) materials.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.83 }));
+    const mesh = new THREE.Mesh(geometry, materials.get(color));
+    mesh.position.set(x,y,z); mesh.castShadow = mesh.receiveShadow = true; parent.add(mesh);
+    return mesh;
   }
-  headGrid.box(4, 4, 11, 5, 5, 12, '#d79760');
-  headGrid.box(4, 2, 11, 7, 2, 11, '#6b3827');
-  headGrid.box(4, 3, 11, 6, 3, 11, '#fff0d5');
-  headGrid.box(-1, 4, 4, 0, 6, 6, skin);
-  headGrid.box(10, 4, 4, 11, 6, 6, skin);
-  // Layered dark swept hair: overlapping angular locks rather than a cube cap.
-  headGrid.box(-1, 9, -1, 11, 12, 9, '#342b29');
-  for (const [x, y, z, w, h, d] of [[-2, 10, 2, 4, 3, 6], [0, 13, 0, 5, 3, 7], [4, 13, 1, 5, 3, 6],
-    [7, 11, 5, 5, 3, 5], [-2, 6, 0, 3, 4, 5], [9, 7, 0, 3, 5, 4], [1, 10, 8, 4, 2, 4], [-1, 8, 9, 3, 3, 3]]) {
-    headGrid.box(x, y, z, x + w, y + h, z + d, '#3f302c');
-    headGrid.box(x, y + h, z + 1, x + w - 1, y + h, z + d - 1, '#51403a');
+  function box(parent: THREE.Group, color: string, size: [number,number,number], pos: [number,number,number], radius = 0.025) {
+    return add(parent, new RoundedBoxGeometry(...size, 2, Math.min(radius, ...size.map(v => v*0.45))), color, ...pos);
   }
-  for (let i = 0; i < 5; i++) headGrid.box(8 - i, 14 - i * 2, 11, 9 - i, 15 - i * 2, 12, '#35b4a4');
-  const head = mesh(headGrid); head.position.y = 1.22;
-
-  const torsoGrid = new VoxelGrid();
-  torsoGrid.box(0, 0, 0, 9, 10, 5, teal);
-  torsoGrid.box(3, 1, 6, 6, 9, 6, cream);
-  torsoGrid.box(0, 0, 0, 9, 1, 5, '#165b59');
-  torsoGrid.box(0, 9, 0, 2, 11, 5, '#155955');
-  torsoGrid.box(7, 9, 0, 9, 11, 5, '#155955');
-  for (const x of [0, 7]) {
-    torsoGrid.box(x, 5, 6, x + 2, 7, 7, '#286b67');
-    torsoGrid.box(x, 7, 6, x + 2, 7, 7, '#61a39a');
+  function oval(parent: THREE.Group, color: string, size: [number,number,number], pos: [number,number,number]) {
+    const mesh = add(parent, new THREE.SphereGeometry(1,12,8), color, ...pos); mesh.scale.set(...size); return mesh;
   }
-  for (let i = 0; i < 10; i++) {
-    torsoGrid.box(i, 10 - i, 7, i, 11 - i, 7, '#50453a');
-    torsoGrid.set(i, 10 - i, -1, '#51463b');
+  function seam(parent: THREE.Group, color: string, points: number[][], radius: number) {
+    return add(parent, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(p[0],p[1],p[2]))),12,radius,5,false),color,0,0,0);
   }
-  torsoGrid.box(7, -2, 4, 12, 2, 8, '#d9a920');
-  torsoGrid.box(7, 2, 4, 12, 3, 8, '#f4cd43');
-  torsoGrid.box(9, 0, 9, 10, 1, 9, '#6d582b');
-  const torso = mesh(torsoGrid); torso.position.y = 0.66;
-
-  const elbows: THREE.Group[] = [], knees: THREE.Group[] = [];
-  function arm(side: number) {
-    const pivot = new THREE.Group(); pivot.position.set(side * 0.35, 1.14, 0);
-    const upper = new VoxelGrid().box(0, -5, 0, 3, 0, 3, teal);
-    upper.box(side > 0 ? 3 : 0, -5, 1, side > 0 ? 3 : 0, 0, 2, cream);
-    pivot.add(mesh(upper));
-    const elbow = new THREE.Group(); elbow.position.y = -0.25;
-    const lower = new VoxelGrid().box(0, -4, 0, 3, 0, 3, teal);
-    lower.box(0, -4, 0, 3, -3, 3, '#185d5b');
-    lower.box(0, -7, 0, 3, -5, 3, lightSkin);
-    lower.box(0, -6, 4, 1, -5, 4, skin);
-    elbow.add(mesh(lower)); pivot.add(elbow); elbows.push(elbow);
-    return pivot;
+  const head = new THREE.Group(); head.position.y = 1.24;
+  box(head,skin,[0.45,0.50,0.42],[0,0.28,0],0.115);
+  oval(head,'#dfaa7a',[0.18,0.14,0.08],[0,0.14,0.16]);
+  for (const side of [-1,1]) {
+    oval(head,skin,[0.055,0.085,0.05],[side*0.225,0.25,0]);
+    oval(head,'#b87851',[0.026,0.045,0.015],[side*0.25,0.25,0.028]);
+    oval(head,'#fff7e6',[0.055,0.071,0.021],[side*0.097,0.31,0.207]);
+    oval(head,'#583b28',[0.029,0.05,0.013],[side*0.09,0.305,0.227]);
+    oval(head,'#211d1d',[0.018,0.037,0.009],[side*0.087,0.305,0.239]);
+    oval(head,'#ffffff',[0.011,0.015,0.006],[side*0.087-0.008,0.326,0.247]);
+    const brow=box(head,hair,[0.116,0.026,0.024],[side*0.098,0.403,0.207],0.01); brow.rotation.z=side*-0.13;
   }
-  function leg(side: number) {
-    const pivot = new THREE.Group(); pivot.position.set(side * 0.16, 0.68, 0);
-    const thigh = new VoxelGrid().box(0, -6, 0, 4, 0, 4, '#3c393d');
-    thigh.box(side > 0 ? 4 : -1, -5, 1, side > 0 ? 5 : 0, -2, 4, '#595158');
-    thigh.box(0, -1, 5, 4, -1, 5, '#75666a');
-    pivot.add(mesh(thigh));
-    const knee = new THREE.Group(); knee.position.y = -0.3;
-    const shin = new VoxelGrid().box(0, -5, 0, 4, 0, 4, '#444045');
-    shin.box(0, -2, 4, 4, -1, 5, '#62565b');
-    shin.box(0, -7, 0, 4, -5, 6, '#b95440');
-    shin.box(0, -8, 0, 4, -8, 7, '#d9cbb1');
-    shin.box(0, -7, 5, 4, -6, 7, '#e7ddc4');
-    for (const y of [-5, -6]) shin.box(1, y, 6, 3, y, 6, cream);
-    knee.add(mesh(shin)); pivot.add(knee); knees.push(knee);
-    return pivot;
+  oval(head,'#d08b56',[0.037,0.046,0.037],[0,0.226,0.223]);
+  seam(head,'#743e30',[[-0.066,0.16,0.222],[0,0.137,0.235],[0.074,0.172,0.219]],0.012);
+  box(head,'#fff0d6',[0.083,0.016,0.012],[0.008,0.157,0.24],0.006);
+  oval(head,hair,[0.245,0.22,0.218],[0,0.47,-0.045]);
+  oval(head,hair,[0.215,0.19,0.12],[0,0.32,-0.15]);
+  for (const [x,y,z,sx,sy,sz,tilt] of [
+    [-0.19,0.45,0.08,0.10,0.16,0.12,-0.5],[-0.13,0.59,0.04,0.13,0.10,0.15,-0.45],
+    [-0.02,0.64,-0.02,0.14,0.09,0.16,-0.3],[0.11,0.60,0.02,0.13,0.10,0.14,-0.25],
+    [0.20,0.49,0.03,0.085,0.14,0.12,0.3],[-0.12,0.46,0.17,0.09,0.14,0.07,-0.65],
+    [-0.025,0.51,0.18,0.09,0.13,0.07,-0.6],[0.09,0.52,0.16,0.09,0.12,0.07,-0.6],
+    [-0.20,0.31,-0.09,0.07,0.12,0.12,-0.2],[0.20,0.31,-0.09,0.07,0.12,0.12,0.2],
+  ]) {
+    const lock=add(head,new THREE.SphereGeometry(1,7,5),y>0.55?'#493630':hair,x,y,z);
+    lock.scale.set(sx,sy,sz); lock.rotation.z=tilt;
   }
-  const leftArm = arm(1), rightArm = arm(-1), leftLeg = leg(1), rightLeg = leg(-1);
-  return { head, torso, leftArm, rightArm, leftLeg, rightLeg, elbows, knees };
+  seam(head,'#30b6a5',[[0.14,0.60,0.15],[0.065,0.53,0.222],[0.025,0.43,0.234],[-0.05,0.38,0.217]],0.029);
+  const torso=new THREE.Group(); torso.position.y=0.68;
+  box(torso,teal,[0.48,0.48,0.29],[0,0.27,0],0.095);
+  box(torso,trim,[0.43,0.065,0.29],[0,0.04,0],0.025);
+  box(torso,cream,[0.17,0.40,0.024],[0,0.27,0.147],0.015);
+  oval(torso,skin,[0.09,0.10,0.085],[0,0.54,0]);
+  for (const side of [-1,1]) {
+    const collar=box(torso,trim,[0.10,0.13,0.07],[side*0.092,0.485,0.115],0.02); collar.rotation.z=side*-0.3;
+    box(torso,'#206a67',[0.12,0.10,0.035],[side*0.16,0.30,0.153],0.015);
+    box(torso,'#5eaaa0',[0.13,0.022,0.04],[side*0.16,0.345,0.16],0.008);
+  }
+  seam(torso,'#55453b',[[-0.21,0.52,0.12],[-0.02,0.29,0.183],[0.22,0.05,0.16]],0.024);
+  seam(torso,'#55453b',[[-0.21,0.52,-0.12],[-0.02,0.29,-0.164],[0.22,0.05,-0.12]],0.024);
+  box(torso,'#d9a51d',[0.22,0.18,0.11],[0.25,0.025,0.12],0.035);
+  box(torso,'#f1c438',[0.23,0.065,0.12],[0.25,0.097,0.13],0.02);
+  box(torso,'#6a5425',[0.033,0.047,0.014],[0.25,0.06,0.198],0.006);
+  const elbows: THREE.Group[]=[], knees: THREE.Group[]=[];
+  function arm(side:number) {
+    const pivot=new THREE.Group(); pivot.position.set(side*0.30,1.14,0);
+    const sleeve=box(pivot,teal,[0.21,0.29,0.23],[0,-0.115,0],0.085); sleeve.rotation.z=side*0.08;
+    box(pivot,cream,[0.045,0.265,0.04],[side*0.07,-0.11,0.103],0.018);
+    const elbow=new THREE.Group(); elbow.position.y=-0.25;
+    box(elbow,teal,[0.19,0.22,0.205],[0,-0.08,0],0.07);
+    box(elbow,trim,[0.19,0.06,0.21],[0,-0.185,0],0.023);
+    oval(elbow,skin,[0.083,0.105,0.075],[0,-0.275,0.01]);
+    oval(elbow,'#c98c59',[0.033,0.057,0.039],[-side*0.068,-0.253,0.052]);
+    pivot.add(elbow); elbows.push(elbow); return pivot;
+  }
+  function leg(side:number) {
+    const pivot=new THREE.Group(); pivot.position.set(side*0.14,0.68,0);
+    box(pivot,pants,[0.25,0.33,0.27],[0,-0.135,0],0.075);
+    box(pivot,'#5c5359',[0.065,0.14,0.19],[side*0.12,-0.16,0.015],0.025);
+    box(pivot,'#75676c',[0.075,0.025,0.20],[side*0.12,-0.105,0.02],0.008);
+    const knee=new THREE.Group(); knee.position.y=-0.30;
+    box(knee,pants,[0.22,0.24,0.235],[0,-0.10,0],0.065);
+    box(knee,'#60545b',[0.16,0.07,0.028],[0,-0.015,0.115],0.015);
+    box(knee,'#b94e3c',[0.225,0.18,0.29],[0,-0.265,0.03],0.05);
+    box(knee,'#e1d3b8',[0.24,0.055,0.35],[0,-0.345,0.065],0.022);
+    box(knee,cream,[0.215,0.065,0.13],[0,-0.30,0.185],0.025);
+    for (const y of [-0.225,-0.26]) box(knee,cream,[0.13,0.018,0.02],[0,y,0.177],0.007);
+    pivot.add(knee); knees.push(knee); return pivot;
+  }
+  const leftArm=arm(1),rightArm=arm(-1),leftLeg=leg(1),rightLeg=leg(-1);
+  return {head,torso,leftArm,rightArm,leftLeg,rightLeg,elbows,knees};
 }
