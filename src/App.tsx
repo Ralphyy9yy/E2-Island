@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine, HudState } from './game/GameEngine';
+import { TouchControls } from './TouchControls';
 
 const INITIAL_HUD: HudState = {
   mode: 'walk',
@@ -18,7 +19,7 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudState>(INITIAL_HUD);
-  const [showControls, setShowControls] = useState(true);
+  const [showControls, setShowControls] = useState(() => !window.matchMedia('(any-pointer: coarse)').matches);
   const [muted, setMuted] = useState(false);
 
   useEffect(() => {
@@ -55,12 +56,13 @@ export default function App() {
   const mapZ = Math.max(4, Math.min(96, ((hud.playerZ + 120) / 240) * 100));
 
   return (
-    <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden' }}>
+    <div className="game-screen" style={{ position: 'relative', width: '100vw', overflow: 'hidden' }}>
       {/* 3D Canvas Mount */}
       <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
 
       {/* TOP-LEFT: Location Badge, Biome & Mini-Map */}
       <div
+        className="location-hud"
         style={{
           position: 'absolute',
           top: 16,
@@ -185,6 +187,7 @@ export default function App() {
 
       {/* TOP-RIGHT: Controls Toggle, Camera Reset, Audio & Respawn */}
       <div
+        className="tools-hud"
         style={{
           position: 'absolute',
           top: 16,
@@ -195,7 +198,7 @@ export default function App() {
           gap: 10,
         }}
       >
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div className="tools-row" style={{ display: 'flex', gap: 8 }}>
           <button className="hud-btn" onClick={toggleMute} title="Toggle Sound">
             {muted ? '🔇 Muted' : '🔊 Sound'}
           </button>
@@ -236,6 +239,8 @@ export default function App() {
             <div style={{ fontWeight: 800, marginBottom: 4, color: '#99f6e4' }}>
               CONTROLS
             </div>
+            <div className="touch-help">Use the left stick to move or steer. Hold Jump / Boost or Sprint / Brake on the right. Tap Ride near a vehicle. Swipe the scene to look; pinch to zoom.</div>
+            <div className="keyboard-help">
             <div>
               <span className="kbd">W A S D</span> Move / Steer / Pitch
             </div>
@@ -250,6 +255,7 @@ export default function App() {
             </div>
             <div>
               <span className="kbd">Drag / Wheel</span> Orbit & Zoom
+            </div>
             </div>
           </div>
         )}
@@ -287,6 +293,7 @@ export default function App() {
 
       {/* BOTTOM-CENTER: Contextual vehicle interaction */}
       <div
+        className="vehicle-prompt"
         style={{
           position: 'absolute',
           bottom: 20,
@@ -325,6 +332,7 @@ export default function App() {
 
 
       </div>
+      <TouchControls engine={engineRef} hud={hud} />
     </div>
   );
 }

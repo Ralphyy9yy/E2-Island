@@ -60,6 +60,9 @@ export class GameEngine {
 
   // Input state
   private keys = new Set<string>();
+  private touchMove = { forward: 0, turn: 0 };
+  private touchActions = new Set<string>();
+  private cameraTouches = new Map<number, { x: number; y: number }>();
   private clock = new THREE.Clock();
   private elapsedTime = 0;
   private animFrameId = 0;
@@ -225,12 +228,20 @@ export class GameEngine {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.clearInput);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     const dom = this.renderer.domElement;
     dom.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mouseup', this.onMouseUp);
     dom.addEventListener('wheel', this.onWheel, { passive: true });
+    dom.style.touchAction = 'none';
+    dom.addEventListener('pointerdown', this.onTouchCamera);
+    dom.addEventListener('pointermove', this.onTouchCamera);
+    dom.addEventListener('pointerup', this.onTouchCameraEnd);
+    dom.addEventListener('pointercancel', this.onTouchCameraEnd);
+    dom.addEventListener('lostpointercapture', this.onTouchCameraEnd);
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
@@ -253,6 +264,59 @@ export class GameEngine {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
+  };
+
+  setTouchMove(forward: number, turn: number): void {
+    this.touchMove = { forward: THREE.MathUtils.clamp(forward, -1, 1), turn: THREE.MathUtils.clamp(turn, -1, 1) };
+  }
+
+  setTouchAction(action: 'Space' | 'ShiftLeft', held: boolean): void {
+    if (held) { this.sound.init(); this.touchActions.add(action); }
+    else this.touchActions.delete(action);
+  }
+
+  interact(): void {
+    if (this.player) this.toggleMountNearest();
+  }
+
+  private clearInput = (): void => {
+    this.keys.clear();
+    this.touchActions.clear();
+    this.touchMove = { forward: 0, turn: 0 };
+    this.cameraTouches.clear();
+    this.isDragging = false;
+  };
+
+  private onVisibilityChange = (): void => {
+    if (document.hidden) this.clearInput();
+  };
+
+  private onTouchCamera = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch') return;
+    event.preventDefault();
+    const previous = this.cameraTouches.get(event.pointerId);
+    if (event.type === 'pointerdown') {
+      this.sound.init();
+      this.renderer.domElement.setPointerCapture(event.pointerId);
+    }
+    if (previous && this.cameraTouches.size === 1) {
+      this.camYaw -= (event.clientX - previous.x) * 0.0055;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch + (event.clientY - previous.y) * 0.0045, 0.05, 1.25);
+    } else if (previous && this.cameraTouches.size === 2) {
+      const other = [...this.cameraTouches.entries()].find(([id]) => id !== event.pointerId)?.[1];
+      if (other) {
+        const before = Math.hypot(previous.x - other.x, previous.y - other.y);
+        const after = Math.hypot(event.clientX - other.x, event.clientY - other.y);
+        this.camDistance = THREE.MathUtils.clamp(this.camDistance + (before - after) * 0.035, 4.5, 24);
+      }
+    }
+    this.cameraTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    this.isDragging = true;
+  };
+
+  private onTouchCameraEnd = (event: PointerEvent): void => {
+    this.cameraTouches.delete(event.pointerId);
+    this.isDragging = this.cameraTouches.size > 0;
   };
 
   private onMouseDown = (e: MouseEvent): void => {
@@ -364,14 +428,16 @@ export class GameEngine {
   }
 
   private getInputAxes() {
-    const forward =
+    const keyboardForward =
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
       (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
-    const turn =
+    const keyboardTurn =
       (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) -
       (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0);
-    const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const space = this.keys.has('Space');
+    const forward = Math.abs(this.touchMove.forward) > 0 ? this.touchMove.forward : keyboardForward;
+    const turn = Math.abs(this.touchMove.turn) > 0 ? this.touchMove.turn : keyboardTurn;
+    const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchActions.has('ShiftLeft');
+    const space = this.keys.has('Space') || this.touchActions.has('Space');
     return { forward, turn, shift, space };
   }
 
@@ -389,7 +455,7 @@ export class GameEngine {
 
     const isMoving = moveDir.lengthSq() > 0.01;
     if (isMoving) {
-      moveDir.normalize();
+      moveDir.clampLength(0, 1);
       const targetYaw = Math.atan2(moveDir.x, moveDir.z);
       // Shortest angle lerp
       let diff = targetYaw - this.playerYaw;
@@ -701,7 +767,7 @@ export class GameEngine {
 
     // Sound engine continuous update
     const maxRef = this.mode === 'jetplane' ? 48 : this.mode === 'bike' ? 32 : 24;
-    this.sound.updateContinuous(this.mode, speed / maxRef, this.keys.has('Space'));
+    this.sound.updateContinuous(this.mode, speed / maxRef, this.getInputAxes().space);
 
     // Arcade proximity chime
     const nearArcade = this.island.arcadeZone.containsPoint(this.playerPos);
@@ -744,6 +810,9 @@ export class GameEngine {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.clearInput);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.clearInput();
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mouseup', this.onMouseUp);
     if (this.renderer && this.renderer.domElement.parentNode) {

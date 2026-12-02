@@ -42,6 +42,34 @@ const result = await build({
         engine.keys.clear();
       }
       engine.world.free();
+      engine.setTouchMove(0.5, -0.25);
+      assert.equal(engine.getInputAxes().forward, 0.5, 'analog mobile throttle');
+      assert.equal(engine.getInputAxes().turn, -0.25, 'analog mobile steering');
+      engine.sound.init = () => {};
+      engine.setTouchAction('Space', true);
+      engine.setTouchAction('ShiftLeft', true);
+      assert.equal(engine.getInputAxes().space, true, 'mobile jump/boost');
+      assert.equal(engine.getInputAxes().shift, true, 'mobile sprint/brake');
+      engine.setTouchAction('Space', false);
+      assert.equal(engine.getInputAxes().shift, true, 'releasing boost preserves brake');
+      engine.renderer = { domElement: { setPointerCapture() {} } };
+      const cameraEvent = (id,x,y,type='pointermove') => ({pointerId:id,clientX:x,clientY:y,pointerType:'touch',type,preventDefault(){}});
+      const initialYaw = engine.camYaw;
+      engine.onTouchCamera(cameraEvent(1,100,100,'pointerdown'));
+      engine.onTouchCamera(cameraEvent(1,130,100));
+      assert.notEqual(engine.camYaw, initialYaw, 'swipe rotates camera');
+      assert.equal(engine.getInputAxes().forward, 0.5, 'camera swipe preserves joystick');
+      engine.onTouchCamera(cameraEvent(2,200,100,'pointerdown'));
+      const initialZoom = engine.camDistance;
+      engine.onTouchCamera(cameraEvent(2,240,100));
+      assert.ok(engine.camDistance < initialZoom, 'pinch out zooms closer');
+      engine.onTouchCameraEnd(cameraEvent(2,240,100,'pointercancel'));
+      assert.equal(engine.cameraTouches.size, 1, 'cancel releases only its camera touch');
+      engine.clearInput();
+      assert.deepEqual(engine.getInputAxes(), {forward:0,turn:0,shift:false,space:false}, 'focus loss releases mobile input');
+      engine.keys.add('KeyW');
+      assert.equal(engine.getInputAxes().forward, 1, 'desktop keyboard still works');
+      engine.keys.clear();
       for (const [x,z,t] of [[0,0,0], [24,80,10], [-150,90,123], [350,-350,9999]]) {
         const h = waterHeight(x,z,t);
         assert.ok(Number.isFinite(h) && Math.abs(h) <= 0.356, 'bounded ocean swells');
