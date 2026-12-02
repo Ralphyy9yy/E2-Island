@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VoxelGrid } from '../voxel/VoxelBuilder';
+import { softenVoxelSurface } from '../voxel/SoftenVoxelSurface';
 
 const CELL = 0.025;
 const C = {
@@ -13,7 +14,11 @@ const C = {
 export function createCharacter() {
   // Small, merged voxels keep every detail on a consistent grid and avoid
   // disconnected smooth primitives or hundreds of individual cube draw calls.
-  const build = (grid: VoxelGrid) => grid.build({voxelSize:CELL,colorVariation:0.022,roughness:0.9,metalness:0});
+  const build = (grid: VoxelGrid) => {
+    const group=grid.build({voxelSize:CELL,colorVariation:0.008,roughness:0.85,metalness:0,faceShading:false,cornerOcclusion:0.035});
+    group.traverse(node=>{if(node instanceof THREE.Mesh)softenVoxelSurface(node.geometry);});
+    return group;
+  };
   function layer(g:VoxelGrid,y:number,w:number,d:number,color:string,offsetZ=0) {
     for(let x=-w;x<=w;x++) for(let z=-d;z<=d;z++) {
       if(Math.abs(x)>w-2 && Math.abs(z)>d-2 && Math.abs(x)+Math.abs(z)>w+d-2) continue;

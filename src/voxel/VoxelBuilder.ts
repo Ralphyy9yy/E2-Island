@@ -20,6 +20,8 @@ export interface BuildOptions {
   receiveShadow?: boolean;
   roughness?: number;
   metalness?: number;
+  faceShading?: boolean;
+  cornerOcclusion?: number;
 }
 
 interface FaceDef {
@@ -225,6 +227,8 @@ export class VoxelBuilder {
       receiveShadow = true,
       roughness = 0.88,
       metalness = 0.02,
+      faceShading = true,
+      cornerOcclusion = 0.16,
     } = options;
 
     const group = new THREE.Group();
@@ -285,7 +289,7 @@ export class VoxelBuilder {
         }
 
         const baseVertex = posArr.length / 3;
-        const shade = isEmissive ? 1.0 : face.shade + jitter;
+        const shade = isEmissive ? 1.0 : (faceShading ? face.shade : 1) + jitter;
         const r = THREE.MathUtils.clamp(tmpColor.r * shade, 0, 1);
         const g = THREE.MathUtils.clamp(tmpColor.g * shade, 0, 1);
         const b = THREE.MathUtils.clamp(tmpColor.b * shade, 0, 1);
@@ -309,7 +313,7 @@ export class VoxelBuilder {
             });
             if (occupancy.has(sample.join(','))) occluders++;
           }
-          const ao = isEmissive ? 1 : 1 - occluders * 0.16;
+          const ao = isEmissive ? 1 : 1 - occluders * cornerOcclusion;
           colArr.push(r * ao, g * ao, b * ao);
         }
 

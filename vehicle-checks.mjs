@@ -90,8 +90,15 @@ const result = await build({
         if(!node.isMesh)return;
         characterMeshes++;
         assert.ok(node.material.vertexColors, 'character keeps voxel surface colors');
-        const positions=node.geometry.attributes.position.array;
-        assert.ok(Array.from(positions).every(v=>Math.abs(v/0.025-Math.round(v/0.025))<0.0001), 'all character parts use the same fine voxel grid');
+        assert.ok(node.geometry.userData.softenedVoxels, 'character surfaces receive corner smoothing');
+        const normals=node.geometry.attributes.normal;
+        let roundedNormals=0;
+        for(let i=0;i<normals.count;i++) {
+          const length=Math.hypot(normals.getX(i),normals.getY(i),normals.getZ(i));
+          assert.ok(Math.abs(length-1)<0.001, 'smoothed surface normals remain normalized');
+          if(Math.abs(normals.getX(i))>0.1 && Math.abs(normals.getY(i))>0.1)roundedNormals++;
+        }
+        assert.ok(roundedNormals>0, 'surface shading blends across voxel corners');
       });
       assert.ok(characterMeshes<=12, 'character details remain merged for mobile rendering');
       for (const pose of ['idle', 'run', 'jump', 'bike', 'boat', 'jetplane']) player.updateAnimation(1/60, pose, 1);
