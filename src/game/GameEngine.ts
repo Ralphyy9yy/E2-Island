@@ -79,6 +79,9 @@ export class GameEngine {
     this.setupRendererAndScene();
     this.setupPhysics();
     this.setupEntities();
+    // Start behind the player; interpolating from the world origin sends the
+    // first frames through the street and bridge.
+    this.camTarget.copy(this.playerPos).add(new THREE.Vector3(0, 1.15, 0));
     this.setupEvents();
     this.animate();
   }
@@ -611,11 +614,30 @@ export class GameEngine {
     const offsetY = Math.sin(this.camPitch) * dist;
     const offsetZ = Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist;
 
-    this.camera.position.set(
+    const desiredPosition = new THREE.Vector3(
       this.camTarget.x + offsetX,
-      Math.max(1.2, this.camTarget.y + offsetY),
+      this.camTarget.y + offsetY,
       this.camTarget.z + offsetZ
     );
+    const ground = supportHeight(this.island.colliders, desiredPosition.x, desiredPosition.z, desiredPosition.y + 1);
+    desiredPosition.y = Math.max(desiredPosition.y, (ground ?? 0) + 0.5);
+
+    // Keep the camera in front of solid scenery instead of inside a deck,
+    // railing or building. A padded ray also protects the camera near plane.
+    const direction = desiredPosition.clone().sub(this.camTarget);
+    let distance = direction.length();
+    const ray = new THREE.Ray(this.camTarget, direction.normalize());
+    const hit = new THREE.Vector3();
+    for (const box of this.island.colliders) {
+      const bounds = new THREE.Box3(
+        new THREE.Vector3(box.cx - box.hx - 0.3, box.cy - box.hy - 0.3, box.cz - box.hz - 0.3),
+        new THREE.Vector3(box.cx + box.hx + 0.3, box.cy + box.hy + 0.3, box.cz + box.hz + 0.3)
+      );
+      if (!bounds.containsPoint(this.camTarget) && ray.intersectBox(bounds, hit)) {
+        distance = Math.min(distance, Math.max(0.35, this.camTarget.distanceTo(hit) - 0.25));
+      }
+    }
+    this.camera.position.copy(ray.at(distance, hit));
     this.camera.lookAt(this.camTarget);
   }
 

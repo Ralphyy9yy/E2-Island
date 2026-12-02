@@ -119,12 +119,12 @@ export class E2Island {
     this.group.add(grass);
     this.addCollider(-68, 1.2, -62, 68, 2.0, 58, 'ground');
 
-    // Main Street cobblestone boulevard: x in [-10, 10], z in [-58, 58]
+    // End at the bridge seam so both decks never draw on the same plane.
     const roadBase = new THREE.Mesh(
-      new THREE.BoxGeometry(20, 0.12, 116),
+      new THREE.BoxGeometry(20, 0.12, 114),
       new THREE.MeshStandardMaterial({ color: 0x8c857b, roughness: 0.88 })
     );
-    roadBase.position.set(0, 2.04, 0);
+    roadBase.position.set(0, 2.04, -1);
     roadBase.receiveShadow = true;
     this.group.add(roadBase);
     this.addCollider(-10, 1.9, -58, 10, 2.1, 58, 'road');
@@ -133,7 +133,7 @@ export class E2Island {
     const tileGeom = new THREE.BoxGeometry(0.72, 0.09, 0.53);
     const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
     const cols = 26;
-    const rows = 192;
+    const rows = 189;
     const cobble = new THREE.InstancedMesh(tileGeom, tileMat, cols * rows);
     cobble.receiveShadow = true;
     const dummy = new THREE.Object3D();
